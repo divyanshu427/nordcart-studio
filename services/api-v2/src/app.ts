@@ -12,22 +12,37 @@
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
+import type { Pool } from 'mysql2/promise';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
 import { ADMIN_RATE_LIMIT, createRateLimiter, type RateLimitOptions } from './middleware/rateLimit.js';
 import { requestLogger } from './middleware/requestLogger.js';
+import { pingDatabase } from './db/pool.js';
+import { createCampaignRouter } from './modules/campaigns/campaign.routes.js';
+import { CampaignService } from './modules/campaigns/campaign.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
+import { createStorefrontRouter } from './modules/storefront/storefront.routes.js';
+import { StorefrontService } from './modules/storefront/storefront.service.js';
 
 export interface AppDependencies {
-  pingDatabase: () => Promise<void>;
+  /** The MySQL pool. Creating one doesn't connect, so tests that never query don't need MySQL. */
+  pool: Pool;
+  /** Override for tests (e.g. a ping that fails). Default: SELECT 1 on the pool. */
+  pingDatabase?: () => Promise<void>;
   isShuttingDown?: () => boolean;
   readinessTimeoutMs?: number;
   adminRateLimit?: RateLimitOptions;
+  /** "Now" for the storefront schedule. Override in tests. */
+  clock?: () => Date;
 }
 
 export function createApp(deps: AppDependencies): Express {
   const app = express();
+
+  // Services (business logic) are built here, once, from the injected pool.
+  const campaignService = new CampaignService(deps.pool);
+  const storefrontService = new StorefrontService(deps.pool, deps.clock);
 
   // Trust N proxies in front of us, so req.ip is the real client's address.
   app.set('trust proxy', env.TRUST_PROXY);
@@ -52,13 +67,13 @@ export function createApp(deps: AppDependencies): Express {
   app.use(
     '/health',
     createHealthRouter({
-      pingDatabase: deps.pingDatabase,
+      pingDatabase: deps.pingDatabase ?? (() => pingDatabase(deps.pool)),
       isShuttingDown: deps.isShuttingDown ?? (() => false),
       readinessTimeoutMs: deps.readinessTimeoutMs ?? 2000,
     }),
   );
-  app.use('/admin', createRateLimiter(deps.adminRateLimit ?? ADMIN_RATE_LIMIT));
-  // Phase 5: app.use('/admin', campaignRouter); app.use('/storefront', storefrontRouter);
+  app.use('/admin', createRateLimiter(deps.adminRateLimit ?? ADMIN_RATE_LIMIT), createCampaignRouter(campaignService));
+  app.use('/storefront', createStorefrontRouter(storefrontService));
 
   // 6. Nothing matched → JSON 404.
   app.use(notFound);

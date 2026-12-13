@@ -30,6 +30,48 @@ export async function insertCampaign(db: Queryable, name = 'Test campaign'): Pro
   return result.insertId;
 }
 
+/** Inserts a campaign with control over timestamps; returns internal id and public id. */
+export async function createCampaign(
+  db: Queryable,
+  options: { name?: string; createdAt?: Date; deletedAt?: Date | null } = {},
+): Promise<{ id: number; publicId: string }> {
+  const publicId = randomUUID();
+  const [result] = await db.execute<ResultSetHeader>(
+    'INSERT INTO campaigns (public_id, name, created_at, deleted_at) VALUES (?, ?, ?, ?)',
+    [publicId, options.name ?? 'Test campaign', options.createdAt ?? new Date(), options.deletedAt ?? null],
+  );
+  return { id: result.insertId, publicId };
+}
+
+/** Inserts one version. A published version gets published_at (default: now). */
+export async function insertVersion(
+  db: Queryable,
+  campaignId: number,
+  options: {
+    version: number;
+    status?: 'draft' | 'published';
+    config?: unknown;
+    publishedAt?: Date;
+    startsAt?: Date | null;
+    endsAt?: Date | null;
+  },
+): Promise<void> {
+  const status = options.status ?? 'draft';
+  await db.execute(
+    `INSERT INTO campaign_versions (campaign_id, version, status, config_json, published_at, starts_at, ends_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      campaignId,
+      options.version,
+      status,
+      JSON.stringify(options.config ?? { blocks: [] }),
+      status === 'published' ? (options.publishedAt ?? new Date()) : null,
+      options.startsAt ?? null,
+      options.endsAt ?? null,
+    ],
+  );
+}
+
 export async function countRows(db: Queryable, table: 'campaigns' | 'campaign_versions' | 'users'): Promise<number> {
   // `table` is limited by its TypeScript type to three known names. Identifiers
   // can't be ? placeholders, so they must never come from user input.

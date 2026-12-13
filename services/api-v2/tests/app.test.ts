@@ -4,13 +4,21 @@
  * The database is faked (dependency injection), so these tests need no MySQL.
  */
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createApp, type AppDependencies } from '../src/app.js';
+import { createPool } from '../src/db/pool.js';
 
 const healthyDb = () => Promise.resolve();
 
+// A pool only connects when first queried. These tests never query it, so
+// they still don't need MySQL.
+const unusedPool = createPool();
+afterAll(async () => {
+  await unusedPool.end();
+});
+
 function makeApp(overrides: Partial<AppDependencies> = {}) {
-  return createApp({ pingDatabase: healthyDb, ...overrides });
+  return createApp({ pool: unusedPool, pingDatabase: healthyDb, ...overrides });
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

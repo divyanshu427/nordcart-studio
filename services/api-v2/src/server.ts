@@ -21,7 +21,7 @@ const pool = createPool();
 let shuttingDown = false;
 
 const app = createApp({
-  pingDatabase: () => pingDatabase(pool),
+  pool,
   isShuttingDown: () => shuttingDown,
 });
 

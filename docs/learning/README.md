@@ -22,7 +22,7 @@ For each phase:
 | 2 | [Schema design and migrations](phase-2-schema-migrations.md) | Done |
 | 3 | [Express skeleton: logging, errors, health checks, shutdown](phase-3-express-skeleton.md) | Done |
 | 4 | [Database layer: transactions, deadlocks, error mapping](phase-4-database-layer.md) | Done |
-| 5 | Read endpoints | Not started |
+| 5 | [Read endpoints: layers, API contract, query performance](phase-5-read-endpoints.md) | Done |
 | 6 | Write endpoints and concurrency | Not started |
 | 7 | Connecting the front ends | Not started |
 | 8 | Automated tests | Not started |
@@ -125,3 +125,19 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **503 Service Unavailable** | A dependency is down or overloaded. Not a bug; retry later. | Phase 4 |
 | **Integration test** | A test that runs our code against real external systems (here, MySQL) | Phase 4 |
 | **Mutation testing** | Deliberately breaking code to check that the tests catch it | Phase 4 |
+| **Layered architecture** | Splitting code into routes, controllers, services, repositories and mappers, each with one job | Phase 5 |
+| **Controller** | Translates HTTP (req/res) to service calls and back | Phase 5 |
+| **Service** | Business rules; knows nothing about HTTP | Phase 5 |
+| **Repository** | The only place SQL lives | Phase 5 |
+| **Mapper** | Converts database rows (snake_case, internal ids) into API objects (camelCase, public ids) | Phase 5 |
+| **Composition root** | The one place where real dependencies are created and wired together (`server.ts` → `createApp`) | Phase 5 |
+| **API contract** | The exact request and response shapes clients depend on | Phase 5 |
+| **Correlated subquery** | A subquery that refers to the outer row, so it runs once per outer row | Phase 5 |
+| **Window function** | `ROW_NUMBER() OVER (PARTITION BY ... ORDER BY ...)`: computes values across related rows without grouping them | Phase 5 |
+| **Recursive CTE** | `WITH RECURSIVE`: a query that builds rows from itself, e.g. to generate test data | Phase 5 |
+| **`EXPLAIN ANALYZE`** | Runs a query and shows the plan with real times, row counts and loops | Phase 5 |
+| **Covering index** | An index that contains every column a query needs, so the table itself isn't read | Phase 5 |
+| **Tie-breaker** | An extra `ORDER BY` column (e.g. `id`) that makes the order stable when values are equal | Phase 5 |
+| **Inclusive / exclusive bound** | Whether the boundary moment itself counts (start: inclusive, end: exclusive) | Phase 5 |
+| **Injectable clock** | Passing "now" in from outside so tests can control time | Phase 5 |
+| **`Cache-Control`** | An HTTP header telling browsers and CDNs whether and how long to reuse a response | Phase 5 |

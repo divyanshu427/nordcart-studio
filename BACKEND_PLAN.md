@@ -548,26 +548,37 @@ Why not run migrations when the server starts, like the old API? Two reasons:
 
 **Tasks**
 
-- [ ] **`campaign.schemas.ts`**: a zod schema for the `campaignId` param. It must be a UUID. An invalid id returns 400, not a database query.
-- [ ] **`GET /admin/campaigns`**: list campaigns that aren't deleted, newest first, each with its latest version number and status.
+- [x] **`campaign.schemas.ts`**: a zod schema for the `campaignId` param. It must be a UUID. An invalid id returns 400, not a database query.
+- [x] **`GET /admin/campaigns`**: list campaigns that aren't deleted, newest first, each with its latest version number and status.
   - Try writing it twice: once with a subquery and `MAX(version)`, and once with `ROW_NUMBER() OVER (PARTITION BY campaign_id ORDER BY version DESC)`.
   - Run `EXPLAIN` on both and compare.
   - Return `updatedAt` too.
-- [ ] **`GET /admin/campaigns/:campaignId/versions`**: all versions, newest first. Return 404 if the campaign doesn't exist or is deleted. An empty list is not an error, but a missing campaign is.
-- [ ] **`GET /storefront/campaigns/active`**: the single campaign to show now. It must be:
+- [x] **`GET /admin/campaigns/:campaignId/versions`**: all versions, newest first. Return 404 if the campaign doesn't exist or is deleted. An empty list is not an error, but a missing campaign is.
+- [x] **`GET /storefront/campaigns/active`**: the single campaign to show now. It must be:
   - not deleted
   - its **latest published** version
   - inside its schedule window (`starts_at IS NULL OR starts_at <= UTC_TIMESTAMP(3)`, and `ends_at IS NULL OR ends_at > UTC_TIMESTAMP(3)`)
   - the most recently published one, if several qualify
   - Return 404 `{ error: 'No active campaign' }` if none match.
-- [ ] Add `Cache-Control: public, max-age=30` to the storefront response. It's public and read-heavy. Explain why the admin endpoints must not be cached.
-- [ ] Run `EXPLAIN` on the storefront query and confirm it uses `idx_cv_status_published`.
+- [x] Add `Cache-Control: public, max-age=30` to the storefront response. It's public and read-heavy. Explain why the admin endpoints must not be cached.
+- [x] Run `EXPLAIN` on the storefront query and confirm it uses `idx_cv_status_published`.
+
+- [x] Results and extras from Phase 5:
+  - **Query choice measured** on 5,000 campaigns / 25,000 versions with `EXPLAIN ANALYZE`. Full list: `GROUP BY` derived table 21 ms, window function 31 ms, correlated subquery 35 ms. **First page (`LIMIT 20`): correlated subquery 0.24 ms vs 20–30 ms for the others.** Kept the correlated subquery, because the list will be paginated.
+  - The storefront query takes 0.27 ms on 25,000 versions, walking `idx_cv_status_published` in reverse.
+  - `updatedAt` = the later of the campaign's and its latest version's `updated_at` (saving a draft changes the version row).
+  - Versions also return `name` (the editor reads it) and `publishedAt`; `createdBy` = the creator's email via `LEFT JOIN users`.
+  - Admin responses get `Cache-Control: no-store`; only successful storefront responses are cached.
+  - The storefront takes an injectable clock. Rule: only a campaign's **latest** published version counts, so an older version never comes back.
+  - `createApp({ pool })` now builds the services (dependency injection).
+  - 17 end-to-end tests on real MySQL. Four planted bugs (missing soft-delete filter, inclusive `ends_at`, any published version, wrong sort order) were each caught.
+  - The old API's list also sent `startsAt`/`endsAt`. They aren't in the shared types and the admin never reads them, so they were dropped.
 
 **Done when**
 
-- [ ] After `npm run seed`, all three endpoints return the documented shapes. Compare them with the old API on port 4000.
-- [ ] `GET /admin/campaigns/not-a-uuid/versions` returns 400.
-- [ ] A random valid UUID returns 404.
+- [x] After `npm run seed`, all three endpoints return the documented shapes. Compare them with the old API on port 4000.
+- [x] `GET /admin/campaigns/not-a-uuid/versions` returns 400.
+- [x] A random valid UUID returns 404.
 
 ---
 
