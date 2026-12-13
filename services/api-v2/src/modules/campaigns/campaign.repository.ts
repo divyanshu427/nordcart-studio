@@ -8,8 +8,16 @@
  *   - soft-deleted campaigns (deleted_at IS NOT NULL) are invisible everywhere
  *   - returns raw rows; campaign.mapper.ts converts them for the API
  */
+import type { CampaignConfig } from '@nordcart/shared';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import type { Queryable } from '../../db/transaction.js';
-import type { ActiveCampaignRow, CampaignRow, CampaignSummaryRow, CampaignVersionRow } from './campaign.mapper.js';
+import type {
+  ActiveCampaignRow,
+  CampaignRow,
+  CampaignSummaryRow,
+  CampaignVersionRow,
+  DraftRow,
+} from './campaign.mapper.js';
 
 /**
  * Live campaigns, newest first, each with its LATEST version (highest number,
@@ -104,4 +112,155 @@ export async function findActiveCampaign(db: Queryable, now: Date): Promise<Acti
     [now, now],
   );
   return rows[0];
+}
+
+// ======================================================================
+// Writes (Phase 6). Call these INSIDE withTransaction(), passing the
+// transaction's connection, and lock the campaign first (lockCampaign).
+// ======================================================================
+
+/**
+ * Locks a live campaign's row until the transaction ends (commit/rollback).
+ *
+ * `FOR UPDATE` = "I'm about to change this; everyone else who wants to lock it
+ * must WAIT." Every write on an existing campaign starts with this, so writes
+ * to the SAME campaign run one after another. Writes to OTHER campaigns lock
+ * other rows and aren't slowed down at all.
+ *
+ * It's also a LOCKING read: it always sees the latest COMMITTED data, never an
+ * old snapshot. Plain SELECTs after it in the same transaction see the same
+ * up-to-date data, because InnoDB takes the transaction's snapshot at the
+ * first PLAIN read, which happens after we got the lock. So: lock FIRST, then read.
+ */
+export async function lockCampaign(db: Queryable, publicId: string): Promise<CampaignRow | undefined> {
+  const [rows] = await db.execute<CampaignRow[]>(
+    `SELECT id, public_id, name, created_at, updated_at
+       FROM campaigns
+      WHERE public_id = ? AND deleted_at IS NULL
+        FOR UPDATE`,
+    [publicId],
+  );
+  return rows[0];
+}
+
+/** Inserts a campaign; returns its internal id. */
+export async function insertCampaign(db: Queryable, campaign: { publicId: string; name: string }): Promise<number> {
+  const [result] = await db.execute<ResultSetHeader>('INSERT INTO campaigns (public_id, name) VALUES (?, ?)', [
+    campaign.publicId,
+    campaign.name,
+  ]);
+  return result.insertId;
+}
+
+export async function renameCampaign(db: Queryable, campaignId: number, name: string): Promise<void> {
+  await db.execute('UPDATE campaigns SET name = ? WHERE id = ?', [name, campaignId]);
+}
+
+/** The campaign's draft, if it has one (the database guarantees at most one). */
+export async function findDraft(db: Queryable, campaignId: number): Promise<DraftRow | undefined> {
+  const [rows] = await db.execute<DraftRow[]>(
+    `SELECT id, version, config_json, starts_at, ends_at
+       FROM campaign_versions
+      WHERE campaign_id = ? AND status = 'draft'`,
+    [campaignId],
+  );
+  return rows[0];
+}
+
+/**
+ * The number the next version gets: highest so far + 1 (1 for none).
+ * Only safe while holding the campaign lock: otherwise two requests could both
+ * read 3 and both try to insert 4 (uq_cv_campaign_version would reject one).
+ */
+export async function nextVersionNumber(db: Queryable, campaignId: number): Promise<number> {
+  const [rows] = await db.execute<({ next_version: number } & RowDataPacket)[]>(
+    'SELECT COALESCE(MAX(version), 0) + 1 AS next_version FROM campaign_versions WHERE campaign_id = ?',
+    [campaignId],
+  );
+  return Number(rows[0]?.next_version ?? 1);
+}
+
+export interface DraftContent {
+  config: CampaignConfig;
+  startsAt: Date | null;
+  endsAt: Date | null;
+}
+
+/** Inserts a new DRAFT version; returns its id. */
+export async function insertDraft(
+  db: Queryable,
+  campaignId: number,
+  version: number,
+  content: DraftContent,
+): Promise<number> {
+  const [result] = await db.execute<ResultSetHeader>(
+    `INSERT INTO campaign_versions (campaign_id, version, status, config_json, starts_at, ends_at)
+     VALUES (?, ?, 'draft', ?, ?, ?)`,
+    [campaignId, version, JSON.stringify(content.config), content.startsAt, content.endsAt],
+  );
+  return result.insertId;
+}
+
+/**
+ * Overwrites a draft's content.
+ *
+ * `AND status = 'draft'` is the immutability rule in SQL: this statement can't
+ * change a published row even if it's given a published row's id by mistake.
+ * (A trigger would enforce it inside MySQL itself, but creating triggers needs
+ * SUPER when binary logging is on. See the Phase 6 notes.)
+ */
+export async function updateDraft(db: Queryable, draftId: number, content: DraftContent): Promise<void> {
+  const [result] = await db.execute<ResultSetHeader>(
+    `UPDATE campaign_versions
+        SET config_json = ?, starts_at = ?, ends_at = ?
+      WHERE id = ? AND status = 'draft'`,
+    [JSON.stringify(content.config), content.startsAt, content.endsAt, draftId],
+  );
+  assertOneRow(result, 'updateDraft');
+}
+
+/**
+ * Promotes the draft IN PLACE: same row, same version number, now published.
+ * From this moment the row is immutable: no statement in this file can change
+ * a published row (every UPDATE here has `AND status = 'draft'`).
+ *
+ * published_at comes from the DATABASE clock: one clock for every API instance,
+ * so "most recently published" is consistent even if servers' clocks drift.
+ */
+export async function publishDraft(db: Queryable, draftId: number): Promise<void> {
+  const [result] = await db.execute<ResultSetHeader>(
+    `UPDATE campaign_versions
+        SET status = 'published', published_at = UTC_TIMESTAMP(3)
+      WHERE id = ? AND status = 'draft'`,
+    [draftId],
+  );
+  assertOneRow(result, 'publishDraft');
+}
+
+/**
+ * Soft delete: the row stays (history, audits) but becomes invisible everywhere.
+ * One statement is atomic on its own, so no explicit transaction is needed: if
+ * a publish holds this campaign's lock, this UPDATE simply waits for it.
+ * Returns false if there was no live campaign with that id.
+ */
+export async function softDeleteCampaign(db: Queryable, publicId: string): Promise<boolean> {
+  const [result] = await db.execute<ResultSetHeader>(
+    'UPDATE campaigns SET deleted_at = UTC_TIMESTAMP(3) WHERE public_id = ? AND deleted_at IS NULL',
+    [publicId],
+  );
+  return result.affectedRows === 1;
+}
+
+/**
+ * We always know exactly which row we're changing (we just read it under a
+ * lock), so "0 rows changed" means a bug, e.g. someone removed the lock. Fail
+ * loudly (500, rolled back) instead of silently reporting success.
+ *
+ * mysql2 connects with the FOUND_ROWS flag, so affectedRows counts MATCHED rows:
+ * saving identical content still reports 1.
+ */
+function assertOneRow(result: ResultSetHeader, operation: string): void {
+  if (result.affectedRows !== 1) {
+    throw new Error(`${operation}: expected to change 1 row, changed ${result.affectedRows}`);
+  }
 }

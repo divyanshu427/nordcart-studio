@@ -23,7 +23,7 @@ For each phase:
 | 3 | [Express skeleton: logging, errors, health checks, shutdown](phase-3-express-skeleton.md) | Done |
 | 4 | [Database layer: transactions, deadlocks, error mapping](phase-4-database-layer.md) | Done |
 | 5 | [Read endpoints: layers, API contract, query performance](phase-5-read-endpoints.md) | Done |
-| 6 | Write endpoints and concurrency | Not started |
+| 6 | [Write endpoints: transactions, locking, concurrency](phase-6-write-endpoints.md) | Done |
 | 7 | Connecting the front ends | Not started |
 | 8 | Automated tests | Not started |
 | 9 | Authentication and authorization | Not started |
@@ -141,3 +141,16 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **Inclusive / exclusive bound** | Whether the boundary moment itself counts (start: inclusive, end: exclusive) | Phase 5 |
 | **Injectable clock** | Passing "now" in from outside so tests can control time | Phase 5 |
 | **`Cache-Control`** | An HTTP header telling browsers and CDNs whether and how long to reuse a response | Phase 5 |
+| **Race condition** | A bug whose outcome depends on the timing of two concurrent operations | Phase 6 |
+| **Check-then-act** | Read a value, decide, then write: a race unless the read and write are protected together | Phase 6 |
+| **Lost update** | Two people edit the same thing; the second save silently overwrites the first | Phase 6 |
+| **Pessimistic locking** | Lock first (`SELECT ... FOR UPDATE`) so others wait; assumes conflicts are likely | Phase 6 |
+| **Optimistic locking** | No lock; each write says which version it started from and fails if it changed (`If-Match`, a version column) | Phase 6 |
+| **`SELECT ... FOR UPDATE`** | A locking read: locks the rows it returns until the transaction ends, and always reads the latest committed data | Phase 6 |
+| **Consistent read / snapshot** | A plain `SELECT` in REPEATABLE READ sees the database as of the transaction's FIRST plain read | Phase 6 |
+| **REPEATABLE READ** | InnoDB's default isolation level: plain reads in one transaction all see the same snapshot | Phase 6 |
+| **Idempotency** | Doing an operation twice has the same effect as doing it once | Phase 6 |
+| **Idempotency key** | A client-chosen id sent with a request so the server can recognise and ignore retries | Phase 6 |
+| **Defence in depth** | Several independent safeguards (lock, SQL guard, unique key) so one mistake isn't fatal | Phase 6 |
+| **Trigger** | SQL that MySQL runs automatically on INSERT/UPDATE/DELETE; needs SUPER when binary logging is on | Phase 6 |
+| **Binary log (binlog)** | MySQL's log of every change, used for replication and point-in-time recovery | Phase 6 |

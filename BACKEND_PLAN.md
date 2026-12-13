@@ -604,18 +604,18 @@ Any other request touching the **same** campaign now waits until you commit. Req
 
 **Tasks**
 
-- [ ] **`POST /admin/campaigns`**:
+- [x] **`POST /admin/campaigns`**:
   - Validate the body: `name` is a trimmed string of 1–255 characters, defaulting to `'Untitled Campaign'`.
   - In one transaction, insert the campaign (with `public_id = crypto.randomUUID()`) and version 1 as a draft with `{ blocks: [] }`.
   - Return 201.
-- [ ] **`POST /admin/campaigns/:campaignId/draft`**:
+- [x] **`POST /admin/campaigns/:campaignId/draft`**:
   - Validate the body: `configJson` must pass `campaignConfigSchema`, `name` is optional, and `startsAt`/`endsAt` are optional ISO datetimes with `endsAt > startsAt`. Invalid input returns 400 with zod's `details`.
   - In one transaction:
     1. Lock the campaign (404 if missing).
     2. If `name` was given, update `campaigns.name`.
     3. If a draft exists, update its `config_json`, `starts_at` and `ends_at`. Return 200 "Draft updated".
     4. Otherwise compute `COALESCE(MAX(version), 0) + 1` **while holding the lock** and insert a new draft. Return 201 "Draft created".
-- [ ] **`POST /admin/campaigns/:campaignId/publish`**:
+- [x] **`POST /admin/campaigns/:campaignId/publish`**:
   - In one transaction:
     1. Lock the campaign.
     2. Find its draft. Return 409 `'No draft to publish'` if there isn't one.
@@ -623,17 +623,29 @@ Any other request touching the **same** campaign now waits until you commit. Req
     4. **Promote the draft in place:** `UPDATE ... SET status = 'published', published_at = UTC_TIMESTAMP(3)`.
   - This replaces the old INSERT + DELETE and keeps the version number stable.
   - Rule: published rows are **immutable**. Make sure no code path ever updates a published row.
-- [ ] **`DELETE /admin/campaigns/:campaignId`**:
+- [x] **`DELETE /admin/campaigns/:campaignId`**:
   - **Soft delete**: set `deleted_at = UTC_TIMESTAMP(3)`.
   - Deleting an already-deleted campaign returns 404.
   - The campaign disappears from the list and from the storefront. Its history stays in the database for audits.
-- [ ] Every write returns exactly the contract shapes. Check with the admin UI in Phase 7.
+- [x] Every write returns exactly the contract shapes. Check with the admin UI in Phase 7.
+
+- [x] Results and extras from Phase 6:
+  - **Concurrency measured.** 20 simultaneous saves on a campaign with no draft gave 1 × 201 and 19 × 200, with exactly one new draft. 10 simultaneous publishes gave 1 × 200 and 9 × 409 `NO_DRAFT`.
+  - **Without `FOR UPDATE`** the data stayed correct thanks to the safety nets, but users got errors. The unique key rejected parallel inserts (409 `DUPLICATE_ENTRY`), and publishes that lost the race hit the "expected 1 row" guard (500).
+  - **"Lock first, then read" proven.** One plain `SELECT` placed *before* the lock fixes InnoDB's REPEATABLE READ snapshot too early: waiting publishes then see a stale draft and fail with 500. A test catches this.
+  - **Immutability of published rows:** every `UPDATE` on versions has `AND status = 'draft'`, plus an `affectedRows === 1` assertion. A database trigger was tried, but `CREATE TRIGGER` needs SUPER while binary logging is on (`ER_BINLOG_CREATE_ROUTINE_NEED_SUPER`). Granting that would break least privilege, so the trigger was dropped.
+  - `published_at` and `deleted_at` use the **database** clock (`UTC_TIMESTAMP(3)`), one clock for every API instance.
+  - Schedule fields: omitted = keep, `null` = clear. `endsAt > startsAt` is checked against the *stored* value too. Times need a time zone and are stored in UTC.
+  - A stored draft that fails `campaignConfigSchema` gets 409 `DRAFT_INVALID` with details, and stays a draft.
+  - Unknown body fields are stripped (`status: 'published'` in a draft body does nothing).
+  - 22 new tests (92 in total), stable across 5 runs. Five planted bugs (no lock, read before lock, no re-validation, schedule cleared, delete twice) were each caught.
+  - **Not solved yet (by design):** lost updates between two editors (last save wins; fix: optimistic locking with `If-Match`), and a double-click on "Create" makes two campaigns (fix: an `Idempotency-Key` header). Both are explained in the Phase 6 notes.
 
 **Done when**
 
-- [ ] Create → edit → save draft → publish → edit again works with `curl`. The new draft gets version N+1.
-- [ ] After publishing, the storefront endpoint returns the new version.
-- [ ] You can explain step by step what happens when two people click "Publish" at the same moment.
+- [x] Create → edit → save draft → publish → edit again works with `curl`. The new draft gets version N+1.
+- [x] After publishing, the storefront endpoint returns the new version.
+- [x] You can explain step by step what happens when two people click "Publish" at the same moment.
 
 ---
 

@@ -42,6 +42,15 @@ export interface CampaignVersionRow extends RowDataPacket {
   published_at: Date | null;
 }
 
+/** A campaign's draft, as the write operations need it. */
+export interface DraftRow extends RowDataPacket {
+  id: number;
+  version: number;
+  config_json: unknown; // unknown on purpose: it is re-validated before publishing
+  starts_at: Date | null;
+  ends_at: Date | null;
+}
+
 export interface ActiveCampaignRow extends RowDataPacket {
   public_id: string;
   name: string;
@@ -61,6 +70,32 @@ export interface ActiveCampaignResponse {
   version: number;
   configJson: CampaignConfig;
   publishedAt: string;
+}
+
+// ---- Write responses (shapes from the API contract in BACKEND_PLAN.md) ----
+
+/** 201 from POST /admin/campaigns. The admin navigates to the editor with campaignId. */
+export interface CreatedCampaignResponse {
+  campaignId: string;
+  name: string;
+  version: number;
+  status: 'draft';
+}
+
+/** From POST .../draft. The editor reads `version`. */
+export interface SavedDraftResponse {
+  campaignId: string;
+  version: number;
+  status: 'draft';
+  message: 'Draft updated' | 'Draft created';
+}
+
+/** From POST .../publish. The editor reads `version`. */
+export interface PublishedResponse {
+  campaignId: string;
+  version: number;
+  status: 'published';
+  message: 'Campaign published';
 }
 
 const iso = (date: Date): string => date.toISOString();

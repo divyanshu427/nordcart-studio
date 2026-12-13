@@ -2,14 +2,16 @@
  * Admin campaign routes, mounted at /admin.
  *
  *   GET /admin/campaigns                          → CampaignSummary[]
- *   GET /admin/campaigns/:campaignId/versions     → CampaignVersion[] (newest first)
- *
- * Phase 6 adds: POST /campaigns, POST /:id/draft, POST /:id/publish, DELETE /:id.
+ *   GET    /admin/campaigns/:campaignId/versions  → CampaignVersion[] (newest first)
+ *   POST   /admin/campaigns                       → 201 new campaign (v1 empty draft)
+ *   POST   /admin/campaigns/:campaignId/draft     → 200 draft updated / 201 draft created
+ *   POST   /admin/campaigns/:campaignId/publish   → 200 published / 409 no draft
+ *   DELETE /admin/campaigns/:campaignId           → 200 soft-deleted / 404
  */
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
 import { createCampaignController } from './campaign.controller.js';
-import { campaignIdParams } from './campaign.schemas.js';
+import { campaignIdParams, createCampaignBody, saveDraftBody } from './campaign.schemas.js';
 import type { CampaignService } from './campaign.service.js';
 
 export function createCampaignRouter(service: CampaignService): Router {
@@ -25,6 +27,15 @@ export function createCampaignRouter(service: CampaignService): Router {
 
   router.get('/campaigns', controller.list);
   router.get('/campaigns/:campaignId/versions', validate({ params: campaignIdParams }), controller.listVersions);
+
+  router.post('/campaigns', validate({ body: createCampaignBody }), controller.create);
+  router.post(
+    '/campaigns/:campaignId/draft',
+    validate({ params: campaignIdParams, body: saveDraftBody }),
+    controller.saveDraft,
+  );
+  router.post('/campaigns/:campaignId/publish', validate({ params: campaignIdParams }), controller.publish);
+  router.delete('/campaigns/:campaignId', validate({ params: campaignIdParams }), controller.remove);
 
   return router;
 }
