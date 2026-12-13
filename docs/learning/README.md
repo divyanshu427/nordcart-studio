@@ -18,7 +18,7 @@ For each phase:
 | Phase | Notes | Status |
 |---|---|---|
 | 0 | [Project setup: git, npm, workspaces, TypeScript](phase-0-setup.md) | Done |
-| 1 | MySQL databases, users and privileges | Not started |
+| 1 | [MySQL databases, users and privileges](phase-1-mysql-setup.md) | Done |
 | 2 | Schema design and migrations | Not started |
 | 3 | Express skeleton: config, logging, errors, shutdown | Not started |
 | 4 | Database layer: pool, transactions | Not started |
@@ -53,3 +53,17 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **tsx** | A tool that runs `.ts` files directly by removing the types. It does **not** type-check. | Phase 0 |
 | **Environment variable** | A setting given to a program from outside its code (e.g. a database password) | Phase 0 |
 | **Supply-chain attack** | Malicious code delivered through a package you installed | Phase 0 |
+| **MySQL server** | The running MySQL program. One server holds many databases. | Phase 1 |
+| **Database / schema** | A named container of tables inside the server (e.g. `nordcart_dev`) | Phase 1 |
+| **User account** | A MySQL login, written `'name'@'host'`. The host limits where it may connect from. | Phase 1 |
+| **Privilege / GRANT** | A permission given to an account (e.g. `SELECT` on `nordcart_dev.*`) | Phase 1 |
+| **Principle of least privilege** | Give each account only the permissions it needs, to limit damage if it's compromised | Phase 1 |
+| **Blast radius** | How much damage one compromised component can do | Phase 1 |
+| **DDL** | Data Definition Language: `CREATE`, `ALTER`, `DROP` (changes structure) | Phase 1 |
+| **DML** | Data Manipulation Language: `SELECT`, `INSERT`, `UPDATE`, `DELETE` (changes rows) | Phase 1 |
+| **Character set** | Which characters can be stored. `utf8mb4` = all Unicode, including emoji. | Phase 1 |
+| **Collation** | The rules for comparing and sorting text (`_ci` = case-insensitive, `_ai` = accent-insensitive) | Phase 1 |
+| **SQL injection** | An attack where user input gets run as SQL. Prevented with placeholders (Phase 4). | Phase 1 |
+| **TLS** | Encryption for network connections (the "S" in HTTPS). Needed when the database is on another machine. | Phase 1 |
+| **`caching_sha2_password`** | MySQL 8+'s default secure login method. The client library must support it (mysql2 does). | Phase 1 |
+| **Negative testing** | Testing that things which *should* fail really do fail | Phase 1 |

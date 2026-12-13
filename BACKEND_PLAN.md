@@ -161,8 +161,8 @@ Why these choices:
 | 3 | `utf8mb4` character set, `utf8mb4_0900_ai_ci` collation | Full Unicode, including emoji. MySQL's old `utf8` can't store all characters. | Default, OK |
 | 4 | Strict SQL mode (`STRICT_TRANS_TABLES`) | Bad data is rejected instead of silently cut short | On, OK |
 | 5 | Store and compare all times in UTC | Users and servers are in different time zones | Server uses `SYSTEM`. You'll set UTC per connection in Phase 4. |
-| 6 | Separate dev and test databases | Tests delete data. They must never touch your dev data. | To do |
-| 7 | Separate users for the app and for migrations | If the app is ever hacked, the attacker can't `DROP` tables | To do |
+| 6 | Separate dev and test databases | Tests delete data. They must never touch your dev data. | Done |
+| 7 | Separate users for the app and for migrations | If the app is ever hacked, the attacker can't `DROP` tables | Done |
 | 8 | No password-less `root` | Anyone on the machine can do anything | **Your `root` has no password.** See the warning below. |
 | 9 | Pool size × number of app instances below `max_connections` (default 151) | Otherwise new connections are refused under load | Remember this in Phase 4 |
 
@@ -229,6 +229,7 @@ Why these choices:
    DB_USER=nordcart_app
    DB_PASSWORD=PASTE_PASSWORD_2
    DB_POOL_SIZE=10
+   DB_SSL=false
 
    MIGRATOR_USER=nordcart_migrator
    MIGRATOR_PASSWORD=PASTE_PASSWORD_1
@@ -245,9 +246,10 @@ Leave the existing `nordcart` database alone. The old API uses it.
 
 **Done when**
 
-- [ ] Both databases exist.
-- [ ] `nordcart_app` is denied `CREATE TABLE`.
-- [ ] `.env` is in `.gitignore`. `git status` must not show it.
+- [x] Both databases exist.
+- [x] `nordcart_app` is denied `CREATE TABLE`.
+- [x] `.env` is in `.gitignore`. `git status` must not show it.
+- [x] Node (mysql2) can connect as `nordcart_app` with MySQL 9's default `caching_sha2_password` login.
 
 ---
 
@@ -488,6 +490,7 @@ Why not run migrations when the server starts, like the old API? Two reasons:
   | `charset` | `'utf8mb4'` | Matches the database |
   | `namedPlaceholders` | `true` | Lets you write `WHERE id = :id` (optional, but readable) |
   | `multipleStatements` | `false` (the default) | **Must stay false** for the app pool |
+  | `ssl` | `env.DB_SSL ? { rejectUnauthorized: true } : undefined` | Encrypts traffic to a remote database in production. Never set `rejectUnauthorized: false`: that turns off the check that you're talking to the real server. |
 
   - On each new connection, set the session to UTC: `pool.on('connection', (conn) => conn.query("SET time_zone = '+00:00'"))`. Then `CURRENT_TIMESTAMP` and `NOW()` are UTC too.
   - Export a `verifyDatabaseConnection()` function that runs `SELECT 1`. Call it in `server.ts` **before** `listen`: if the database is unreachable at startup, fail fast with a clear log message.
