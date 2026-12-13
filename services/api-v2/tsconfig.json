@@ -1,0 +1,25 @@
+{
+  // Shared settings (strict mode, ES2022, ESM) come from the repo root.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Type-check only. tsx runs TS directly in dev; Phase 10 bundles with tsup for production.
+    "noEmit": true,
+
+    // "bundler" resolution allows extensionless imports, which @nordcart/shared uses
+    // (it exports raw .ts source). Phase 10's bundler resolves them the same way.
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+
+    // Node.js globals (process, Buffer, ...) only; no DOM types on a server.
+    "lib": ["ES2023"],
+    "types": ["node"],
+
+    // Extra safety on top of "strict":
+    "noUncheckedIndexedAccess": true, // rows[0] is "Row | undefined": forces you to handle "not found"
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true // prefix intentionally unused params with _ (e.g. _req)
+  },
+  "include": ["src", "scripts", "tests"]
+}

@@ -122,24 +122,25 @@ What each layer does:
 
 **Tasks**
 
-- [ ] Put the project in git. This folder isn't a git repository yet. Run `git init`, add a `.gitignore` (`node_modules`, `dist`, `.env`, `.DS_Store`), and make a first commit of the existing project. Then push it to GitHub. Recruiters will look at your commit history.
-- [ ] Create `services/api-v2` with `package.json` (name `@nordcart/api-v2`, `"type": "module"`, `"private": true`).
-- [ ] Add a `tsconfig.json` that extends `../../tsconfig.base.json`. Keep `strict: true` and don't use `any`.
-- [ ] Install the runtime dependencies: `express@5`, `mysql2`, `zod`, `pino`, `pino-http`, `helmet`, `cors`, `express-rate-limit`.
-- [ ] Install the dev dependencies: `typescript`, `tsx`, `@types/express`, `@types/cors`, `pino-pretty`, `vitest`, `supertest`, `@types/supertest`.
-- [ ] Add `"@nordcart/shared": "*"` as a dependency so you can reuse `campaignConfigSchema`. Run `npm install` from the **repo root**.
-- [ ] Add these scripts: `dev`, `typecheck` (`tsc --noEmit`), `migrate`, `seed`, `test`.
-- [ ] Add a root script: `"dev:api2": "npm -w services/api-v2 run dev"`.
+- [x] Put the project in git. This folder isn't a git repository yet. Run `git init`, add a `.gitignore` (`node_modules`, `dist`, `.env`, `.DS_Store`), and make a first commit of the existing project.
+- [ ] Push it to GitHub. Recruiters will look at your commit history.
+- [x] Create `services/api-v2` with `package.json` (name `@nordcart/api-v2`, `"type": "module"`, `"private": true`).
+- [x] Add a `tsconfig.json` that extends `../../tsconfig.base.json`. Keep `strict: true` and don't use `any`.
+- [x] Install the runtime dependencies: `express@5`, `mysql2`, `zod@^3.24` (**version 3, to match `@nordcart/shared`**; two zod copies break `instanceof ZodError`), `pino`, `pino-http`, `helmet`, `cors`, `express-rate-limit`.
+- [x] Install the dev dependencies: `typescript`, `tsx`, `@types/node`, `@types/express`, `@types/cors`, `pino-pretty`, `vitest`, `supertest`, `@types/supertest`.
+- [x] Add `"@nordcart/shared": "*"` as a dependency so you can reuse `campaignConfigSchema`. Add it to `package.json` **by hand**, then run `npm install` from the **repo root**. `npm install @nordcart/shared` fails, because npm looks for it on the public registry.
+- [x] Add the scripts `dev`, `typecheck` (`tsc --noEmit`) and `test`. The `migrate` and `seed` scripts are added in Phase 2, when their files exist.
+- [x] Add a root script: `"dev:api2": "npm -w services/api-v2 run dev"`.
 
 Why these choices:
 
 - **Express 5** passes errors thrown in `async` handlers to your error middleware automatically. Express 4 didn't, which is why the old code has `try/catch` everywhere.
 - **No `uuid` package.** Node has `crypto.randomUUID()` built in.
-- **No `dotenv` package.** Node has a built-in `--env-file=.env` flag, and `tsx` passes it through: `tsx watch --env-file=.env src/server.ts`.
+- **No `dotenv` package.** Node has a built-in `--env-file-if-exists=.env` flag, and `tsx` passes it through: `tsx watch --env-file-if-exists=.env src/server.ts`. The "if exists" variant matters in production: there, variables come from the hosting platform and there is no `.env` file.
 
 **Done when**
 
-- [ ] `npm -w services/api-v2 run typecheck` passes.
+- [x] `npm -w services/api-v2 run typecheck` passes.
 - [ ] Your first commit is on GitHub.
 
 ---
