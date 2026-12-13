@@ -1,0 +1,21 @@
+# Dependencies (rebuilt by `npm install`)
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Secrets: never commit real credentials. Commit .env.example instead.
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor clutter
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/

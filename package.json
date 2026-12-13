@@ -1,0 +1,20 @@
+{
+  "name": "nordcart-studio",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,admin,store -c green,yellow,magenta \"npm run dev:api\" \"npm run dev:admin\" \"npm run dev:storefront\"",
+    "dev:db": "docker compose up -d",
+    "dev:api": "npm -w services/api run dev",
+    "dev:admin": "npm -w apps/admin run dev",
+    "dev:storefront": "npm -w apps/storefront run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "typescript": "^5.7.0"
+  }
+}

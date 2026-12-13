@@ -1,0 +1,33 @@
+# NordCart Studio — Cursor Rules
+
+## Project Overview
+NordCart Studio is a campaign management system with three components:
+- **Admin** (apps/admin): React+Vite+TS block-based campaign editor
+- **Storefront** (apps/storefront): React+Vite+TS campaign renderer
+- **API** (services/api): Node.js+Express+TS backend with MySQL
+
+## Architecture
+- Monorepo with npm workspaces
+- Shared types/schemas in `packages/shared`
+- Block registry pattern: each block type has schema, defaults, inspector, renderer
+- Campaign versioning: drafts are mutable, published versions are immutable snapshots
+- `config_json` is the contract between admin and storefront
+
+## Coding Standards
+- TypeScript strict mode, no `any`
+- Feature-based folder structure in admin (`features/campaignList`, `features/campaignEditor`)
+- React Hook Form + Zod for form validation
+- TanStack Query for data fetching
+- Small, focused components — one concern per file
+- Shared block types live in `packages/shared`
+
+## Ports
+- Admin: 5173
+- Storefront: 5174
+- API: 4000
+- MySQL: 3306
+
+## Block Types (MVP)
+- `hero`: title, subtitle, imageUrl, ctaText, ctaLink
+- `coupon`: code, headline, subtext, terms, expiresAt, ctaLabel
+- `productGrid`: title, layout, products[], maxItems

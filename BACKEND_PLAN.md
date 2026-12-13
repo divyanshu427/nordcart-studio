@@ -1,0 +1,785 @@
+# NordCart Studio: Backend Build Plan (Node.js + Express + MySQL)
+
+You will rebuild the backend yourself, to production standards, as a new service called `services/api-v2`.
+The old API in `services/api` keeps running on port 4000 the whole time, so the admin and storefront apps keep working.
+In Phase 7 you switch the front ends over to your API.
+
+How to use this plan:
+
+- Do the phases in order. Each one ends with a **Done when** checklist. Don't start the next phase until every box is ticked.
+- Read the **Learn first** topics before you write code for that phase.
+- Try every task yourself first. Some phases have a reference answer inside a collapsed `<details>` block. Open it only to check your work or when you're truly stuck.
+- After each phase, commit to git and ask Claude to review the phase.
+
+---
+
+## The target
+
+### What you are building
+
+The same features the old API has, with the bugs fixed and production practices added:
+
+| Area | Old API (`services/api`) | Your API (`services/api-v2`) |
+|---|---|---|
+| Database user | `root` with no password | Separate least-privilege users for the app and for migrations |
+| Config | `process.env` read anywhere, with silent defaults | One validated config module; the app refuses to start if config is wrong |
+| Schema changes | `CREATE TABLE IF NOT EXISTS` on every startup | Versioned migration files run by a separate command |
+| Data model | One table, version numbers computed with `MAX()+1` | `campaigns` + `campaign_versions` + `users`, with unique keys and foreign keys |
+| Concurrency | Two requests can create duplicate versions | Transactions plus row locks; the database rejects duplicates |
+| Publish | INSERT, then DELETE, with no transaction | One transaction; the draft is promoted in place |
+| Scheduling | `starts_at` and `ends_at` ignored | The storefront only shows campaigns inside their schedule window |
+| Errors | `try/catch` copy-pasted in every route | Typed errors and one central error handler |
+| Logging | `console.log` | Structured JSON logs (pino) with a request ID on every line |
+| Structure | All logic inside route files | routes → controller → service → repository |
+| Shutdown | Process killed mid-request | Graceful shutdown: stop accepting requests, finish in-flight ones, close the pool |
+| Tests | None | Integration tests against a real test database, including concurrency tests |
+| Auth | None | Login, hashed passwords, sessions, roles |
+
+### API contract (must not break the front ends)
+
+The admin app (`apps/admin/src/api/campaigns.ts`) and the storefront (`apps/storefront/src/App.tsx`) already call these endpoints.
+Your API must return the same JSON shapes. The types are in `packages/shared/src/types.ts`.
+
+| Method | Path | Body | Success response |
+|---|---|---|---|
+| GET | `/admin/campaigns` | – | `CampaignSummary[]`: `{ campaignId, name, latestVersion, latestStatus, createdAt, updatedAt }` |
+| GET | `/admin/campaigns/:campaignId/versions` | – | `CampaignVersion[]`: `{ id, campaignId, name, version, status, startsAt, endsAt, configJson, createdBy, createdAt }` |
+| POST | `/admin/campaigns` | `{ name }` | `201 { campaignId, name, version, status }` |
+| POST | `/admin/campaigns/:campaignId/draft` | `{ name?, configJson }` | `200` (updated) or `201` (created) `{ campaignId, version, status, message }` |
+| POST | `/admin/campaigns/:campaignId/publish` | – | `200 { campaignId, version, status: 'published', message }` |
+| DELETE | `/admin/campaigns/:campaignId` | – | `200 { message }` |
+| GET | `/storefront/campaigns/active` | – | `200 { campaignId, name, version, configJson, publishedAt }` or `404` |
+| GET | `/health` | – | `200 { status: 'ok' }` |
+
+Error responses must always look like `{ "error": "human readable message", ... }`. The admin client reads `body.error`.
+You may add extra fields such as `code`, `details` and `requestId`.
+
+> Note: `CampaignSummary` in the shared types includes `updatedAt`, but the old API never sends it. Your API should.
+
+### Final folder structure
+
+```
+services/api-v2/
+  .env                      # your real secrets (never committed)
+  .env.example              # the same keys with fake values (committed)
+  package.json
+  tsconfig.json
+  migrations/
+    001_create_users.sql
+    002_create_campaigns.sql
+    003_create_campaign_versions.sql
+  scripts/
+    migrate.ts              # runs migration files
+    seed.ts                 # inserts demo data
+  src/
+    config/env.ts           # loads and validates environment variables
+    db/pool.ts              # mysql2 connection pool
+    db/transaction.ts       # withTransaction() helper
+    db/errors.ts            # maps MySQL error codes to app errors
+    lib/logger.ts           # pino logger
+    lib/errors.ts           # AppError, NotFoundError, ConflictError, ...
+    middleware/
+      errorHandler.ts
+      notFound.ts
+      validate.ts           # zod validation for body, params and query
+      requireAuth.ts        # Phase 9
+    modules/
+      health/health.routes.ts
+      campaigns/
+        campaign.routes.ts
+        campaign.controller.ts
+        campaign.service.ts
+        campaign.repository.ts
+        campaign.schemas.ts
+        campaign.mapper.ts  # DB row (snake_case) to API object (camelCase)
+      storefront/
+        storefront.routes.ts
+        storefront.service.ts
+      auth/                 # Phase 9
+    app.ts                  # builds and returns the Express app (no listen); tests import this
+    server.ts               # starts listening and handles graceful shutdown
+  tests/
+    setup.ts
+    campaigns.test.ts
+    storefront.test.ts
+    concurrency.test.ts
+```
+
+What each layer does:
+
+- **routes**: URL + HTTP method + middleware. Nothing else.
+- **controller**: reads the validated input, calls the service, sends the HTTP response. It knows about `req` and `res`.
+- **service**: business rules ("only one draft", "publish needs a valid config"). It owns transactions. It knows nothing about HTTP.
+- **repository**: SQL only. Each function takes a connection so it works inside or outside a transaction.
+
+---
+
+## Phase 0: Project setup (about half a day)
+
+**Goal:** an empty but well-configured TypeScript service, plus version control.
+
+**Learn first:** npm workspaces, `package.json` scripts, ES modules (`"type": "module"`), `tsconfig` strict mode, and git basics.
+
+**Tasks**
+
+- [ ] Put the project in git. This folder isn't a git repository yet. Run `git init`, add a `.gitignore` (`node_modules`, `dist`, `.env`, `.DS_Store`), and make a first commit of the existing project. Then push it to GitHub. Recruiters will look at your commit history.
+- [ ] Create `services/api-v2` with `package.json` (name `@nordcart/api-v2`, `"type": "module"`, `"private": true`).
+- [ ] Add a `tsconfig.json` that extends `../../tsconfig.base.json`. Keep `strict: true` and don't use `any`.
+- [ ] Install the runtime dependencies: `express@5`, `mysql2`, `zod`, `pino`, `pino-http`, `helmet`, `cors`, `express-rate-limit`.
+- [ ] Install the dev dependencies: `typescript`, `tsx`, `@types/express`, `@types/cors`, `pino-pretty`, `vitest`, `supertest`, `@types/supertest`.
+- [ ] Add `"@nordcart/shared": "*"` as a dependency so you can reuse `campaignConfigSchema`. Run `npm install` from the **repo root**.
+- [ ] Add these scripts: `dev`, `typecheck` (`tsc --noEmit`), `migrate`, `seed`, `test`.
+- [ ] Add a root script: `"dev:api2": "npm -w services/api-v2 run dev"`.
+
+Why these choices:
+
+- **Express 5** passes errors thrown in `async` handlers to your error middleware automatically. Express 4 didn't, which is why the old code has `try/catch` everywhere.
+- **No `uuid` package.** Node has `crypto.randomUUID()` built in.
+- **No `dotenv` package.** Node has a built-in `--env-file=.env` flag, and `tsx` passes it through: `tsx watch --env-file=.env src/server.ts`.
+
+**Done when**
+
+- [ ] `npm -w services/api-v2 run typecheck` passes.
+- [ ] Your first commit is on GitHub.
+
+---
+
+## Phase 1: Create the MySQL databases and users (about half a day)
+
+**Goal:** databases and users set up the way a production team would.
+
+**Learn first:** what a database server, a database (schema) and a user are; `GRANT` and the principle of least privilege; character sets; time zones.
+
+### Requirements
+
+| # | Requirement | Why | Your machine |
+|---|---|---|---|
+| 1 | MySQL 8.0 or newer | `CHECK` constraints (8.0.16+), the `JSON` type, generated columns | 9.3.0, OK |
+| 2 | InnoDB storage engine | Transactions, foreign keys, row-level locks | Default, OK |
+| 3 | `utf8mb4` character set, `utf8mb4_0900_ai_ci` collation | Full Unicode, including emoji. MySQL's old `utf8` can't store all characters. | Default, OK |
+| 4 | Strict SQL mode (`STRICT_TRANS_TABLES`) | Bad data is rejected instead of silently cut short | On, OK |
+| 5 | Store and compare all times in UTC | Users and servers are in different time zones | Server uses `SYSTEM`. You'll set UTC per connection in Phase 4. |
+| 6 | Separate dev and test databases | Tests delete data. They must never touch your dev data. | To do |
+| 7 | Separate users for the app and for migrations | If the app is ever hacked, the attacker can't `DROP` tables | To do |
+| 8 | No password-less `root` | Anyone on the machine can do anything | **Your `root` has no password.** See the warning below. |
+| 9 | Pool size × number of app instances below `max_connections` (default 151) | Otherwise new connections are refused under load | Remember this in Phase 4 |
+
+### How to create them
+
+1. Generate two strong passwords in your terminal:
+
+   ```bash
+   openssl rand -base64 24   # run twice: one for the migrator user, one for the app user
+   ```
+
+2. Open MySQL as root:
+
+   ```bash
+   mysql -uroot
+   ```
+
+3. Run the following, replacing the two password placeholders:
+
+   ```sql
+   -- 1. Databases: one for development, one that tests can wipe freely
+   CREATE DATABASE nordcart_dev  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+   CREATE DATABASE nordcart_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+   -- 2. Two users, each only able to connect from this machine
+   CREATE USER 'nordcart_migrator'@'localhost' IDENTIFIED BY 'PASTE_PASSWORD_1';
+   CREATE USER 'nordcart_app'@'localhost'      IDENTIFIED BY 'PASTE_PASSWORD_2';
+
+   -- 3. The migrator can change table structure (DDL) and data
+   GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE
+     ON nordcart_dev.*  TO 'nordcart_migrator'@'localhost';
+   GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE
+     ON nordcart_test.* TO 'nordcart_migrator'@'localhost';
+
+   -- 4. The app can only read and write rows (DML). It can't create or drop tables.
+   GRANT SELECT, INSERT, UPDATE, DELETE ON nordcart_dev.*  TO 'nordcart_app'@'localhost';
+   GRANT SELECT, INSERT, UPDATE, DELETE ON nordcart_test.* TO 'nordcart_app'@'localhost';
+   ```
+
+4. Prove that least privilege works:
+
+   ```bash
+   mysql -unordcart_app -p nordcart_dev -e "CREATE TABLE hack (id INT)"
+   # Expected: ERROR 1142 (42000): CREATE command denied to user 'nordcart_app'
+   ```
+
+   Then check the grants:
+
+   ```sql
+   SHOW GRANTS FOR 'nordcart_app'@'localhost';
+   ```
+
+5. Create `services/api-v2/.env` (never committed) and `.env.example` (committed, with fake values):
+
+   ```bash
+   NODE_ENV=development
+   PORT=4001
+   LOG_LEVEL=debug
+   CORS_ORIGINS=http://localhost:5173,http://localhost:5174
+
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_NAME=nordcart_dev
+   DB_USER=nordcart_app
+   DB_PASSWORD=PASTE_PASSWORD_2
+   DB_POOL_SIZE=10
+
+   MIGRATOR_USER=nordcart_migrator
+   MIGRATOR_PASSWORD=PASTE_PASSWORD_1
+   ```
+
+   Also create `.env.test`. It's the same file with `DB_NAME=nordcart_test`.
+
+> **Warning about the root password.** Your old API (`services/api`) connects as `root` with an empty password. If you set a root password now, the old API stops working.
+> Do it at the end of Phase 7, after the front ends use your API:
+> `ALTER USER 'root'@'localhost' IDENTIFIED BY '<strong password>';`
+> Check first that nothing else on your machine relies on password-less root. There's also an existing `cruduser` from another project; leave it alone.
+
+Leave the existing `nordcart` database alone. The old API uses it.
+
+**Done when**
+
+- [ ] Both databases exist.
+- [ ] `nordcart_app` is denied `CREATE TABLE`.
+- [ ] `.env` is in `.gitignore`. `git status` must not show it.
+
+---
+
+## Phase 2: Schema design and migrations (1–2 days)
+
+**Goal:** a real relational schema, created by versioned migration files.
+
+**Learn first:**
+
+- Primary keys, foreign keys, and `UNIQUE` vs non-unique indexes
+- Composite indexes and the "leftmost prefix" rule
+- `CHECK` constraints, the `JSON` column type, `DATETIME(3)` vs `TIMESTAMP`
+- Generated columns
+- Normalization: why campaign-level data (`name`) should live in its own table instead of being repeated on every version row
+- Soft delete vs hard delete
+
+### Schema requirements
+
+Write the SQL yourself from these requirements.
+
+**`users`** (used from Phase 9)
+
+- Auto-increment `BIGINT UNSIGNED` id
+- `email`: unique
+- `password_hash`, and a `role` that is either `admin` or `editor`
+- `created_at` and `updated_at`, where `updated_at` changes automatically on update
+
+**`campaigns`** (one row per campaign)
+
+- Internal `BIGINT UNSIGNED` id. Foreign keys use this; it's small and fast.
+- `public_id CHAR(36)`: a unique UUID. This is the `campaignId` the API exposes. Never expose internal auto-increment ids: they leak how many rows you have, and people can guess them.
+- `name`
+- `created_by`: points to `users`, and becomes `NULL` if that user is deleted
+- `created_at`, `updated_at`, and `deleted_at` (soft delete: `NULL` means the campaign is live)
+
+**`campaign_versions`** (one row per version)
+
+- Points to `campaigns.id`. Deleting a campaign that still has versions must be **blocked** (`RESTRICT`). We soft-delete instead, and we never want to lose published history by accident.
+- `version`: the pair `(campaign_id, version)` must be **unique**. This makes the old duplicate-version bug impossible at the database level.
+- `status`: `draft` or `published`
+- `config_json` (JSON, required), `starts_at` and `ends_at` (optional), `created_by`, `created_at`, `updated_at`, `published_at`
+- **At most one draft per campaign.** The database must enforce this, not only the code.
+  - Hint: MySQL has no "partial unique index". Use a generated column that equals `campaign_id` when `status = 'draft'` and `NULL` otherwise, then put a `UNIQUE` index on it. `UNIQUE` allows many `NULL`s.
+- Check constraint: if both dates are set, `ends_at` must be after `starts_at`
+- Check constraint: `published_at` is set if and only if the status is `published`
+- An index that helps the storefront query "published versions, newest first"
+- All times are `DATETIME(3)`, which stores milliseconds. Always write UTC to them.
+
+<details>
+<summary>Reference answer: try it yourself first! (tested on your MySQL 9.3)</summary>
+
+```sql
+-- migrations/001_create_users.sql
+CREATE TABLE users (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  email         VARCHAR(255)    NOT NULL,
+  password_hash VARCHAR(255)    NOT NULL,
+  role          ENUM('admin','editor') NOT NULL DEFAULT 'editor',
+  created_at    DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at    DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+```
+
+```sql
+-- migrations/002_create_campaigns.sql
+CREATE TABLE campaigns (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  public_id   CHAR(36)        NOT NULL,
+  name        VARCHAR(255)    NOT NULL,
+  created_by  BIGINT UNSIGNED NULL,
+  created_at  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at  DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  deleted_at  DATETIME(3)     NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_campaigns_public_id (public_id),
+  KEY idx_campaigns_deleted_created (deleted_at, created_at),
+  CONSTRAINT fk_campaigns_created_by FOREIGN KEY (created_by)
+    REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+```
+
+```sql
+-- migrations/003_create_campaign_versions.sql
+CREATE TABLE campaign_versions (
+  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  campaign_id  BIGINT UNSIGNED NOT NULL,
+  version      INT UNSIGNED    NOT NULL,
+  status       ENUM('draft','published') NOT NULL DEFAULT 'draft',
+  config_json  JSON            NOT NULL,
+  starts_at    DATETIME(3)     NULL,
+  ends_at      DATETIME(3)     NULL,
+  created_by   BIGINT UNSIGNED NULL,
+  created_at   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at   DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  published_at DATETIME(3)     NULL,
+  -- equals campaign_id only for drafts, so the UNIQUE key below allows one draft per campaign
+  draft_guard  BIGINT UNSIGNED AS (IF(status = 'draft', campaign_id, NULL)) VIRTUAL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_cv_campaign_version (campaign_id, version),
+  UNIQUE KEY uq_cv_one_draft_per_campaign (draft_guard),
+  KEY idx_cv_status_published (status, published_at),
+  CONSTRAINT fk_cv_campaign   FOREIGN KEY (campaign_id) REFERENCES campaigns (id) ON DELETE RESTRICT,
+  CONSTRAINT fk_cv_created_by FOREIGN KEY (created_by)  REFERENCES users (id)     ON DELETE SET NULL,
+  CONSTRAINT chk_cv_schedule  CHECK (starts_at IS NULL OR ends_at IS NULL OR ends_at > starts_at),
+  CONSTRAINT chk_cv_published CHECK ((status = 'published') = (published_at IS NOT NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+```
+
+What these constraints do (verified):
+
+- A second draft for the same campaign fails with `ERROR 1062 ... uq_cv_one_draft_per_campaign`.
+- A duplicate `(campaign_id, version)` fails with `ERROR 1062 ... uq_cv_campaign_version`.
+- `status='published'` without `published_at` fails with `ERROR 3819 ... chk_cv_published`.
+- `ends_at` before `starts_at` fails with `ERROR 3819 ... chk_cv_schedule`.
+
+`campaign_id` is the first column of `uq_cv_campaign_version`, so that unique key also serves as the index for the foreign key and for "all versions of campaign X". No separate index is needed. That's the leftmost-prefix rule.
+
+</details>
+
+### Migration runner requirements (`scripts/migrate.ts`)
+
+Real teams often use a tool for this (Knex, dbmate, Flyway). Write your own once, so you understand what those tools do.
+
+- [ ] Files live in `migrations/` as `NNN_description.sql` and are applied in filename order.
+- [ ] A `schema_migrations` table records `(filename PRIMARY KEY, checksum, applied_at)`. Create it if it's missing.
+- [ ] Skip files that are already applied. **Refuse to run** if an applied file's checksum has changed. The rule is: never edit an applied migration; write a new one instead. Use `node:crypto` for a SHA-256 checksum.
+- [ ] Connect as `MIGRATOR_USER`, not the app user.
+- [ ] Only the migrator connection may use `multipleStatements: true`. **Never** turn it on for the app pool: it makes SQL injection far more dangerous.
+- [ ] Print each applied migration, and exit with code 1 on failure.
+- [ ] Add scripts `migrate` (dev) and `migrate:test` (uses `.env.test`).
+- [ ] Add a `db:reset` script for dev that drops all tables and re-migrates. It must refuse to run when `NODE_ENV=production`.
+
+Important MySQL fact: **DDL statements (`CREATE`, `ALTER`, `DROP`) commit automatically and can't be rolled back.** A failed migration halfway through a file can leave your schema half-changed. That's why each file above creates only one table.
+
+Why not run migrations when the server starts, like the old API? Two reasons:
+
+1. With several server instances, they would all race to migrate at once.
+2. The app user (rightly) has no permission to create tables.
+
+### Seed script (`scripts/seed.ts`)
+
+- [ ] Insert one campaign with a published version that contains a hero, a coupon and a product grid block. Its `config_json` must pass `campaignConfigSchema` from `@nordcart/shared`, so validate it before inserting.
+- [ ] Insert one campaign that has only a draft.
+- [ ] Make the script safe to run twice: skip if the seed data already exists.
+
+**Done when**
+
+- [ ] `npm run migrate` on an empty database creates all four tables (including `schema_migrations`).
+- [ ] Running it again prints "nothing to migrate".
+- [ ] Manual SQL tests in the `mysql` CLI show each constraint rejecting bad data.
+- [ ] You can explain every index and every constraint out loud.
+
+---
+
+## Phase 3: Express skeleton (1–2 days)
+
+**Goal:** a server that is production-shaped before it has a single feature.
+
+**Learn first:**
+
+- The Node event loop
+- The Express middleware chain and the order middleware runs in
+- Error-handling middleware: the 4-argument `(err, req, res, next)`
+- Process signals (`SIGTERM`, `SIGINT`)
+- Liveness vs readiness checks
+
+**Tasks**
+
+- [ ] **`config/env.ts`**: parse `process.env` with a zod schema. Coerce numbers, split `CORS_ORIGINS` into an array, and make `NODE_ENV` an enum. If anything is invalid, print which keys are wrong and `process.exit(1)`. Export a frozen, typed `env` object.
+  - Rule: **no other file reads `process.env`.**
+- [ ] **`lib/logger.ts`**: a pino logger. Use `pino-pretty` only in development; production logs stay as JSON. Redact `req.headers.authorization`, `req.headers.cookie` and any `password` field.
+- [ ] **`lib/errors.ts`**: an `AppError` class with `statusCode`, a `code` (for example `'CAMPAIGN_NOT_FOUND'`) and optional `details`. Add subclasses: `NotFoundError` (404), `ValidationError` (400), `ConflictError` (409), `UnauthorizedError` (401), `ForbiddenError` (403).
+- [ ] **`app.ts`**: export `createApp()`, which builds the app **without** calling `listen`. This lets tests use it with supertest. Register middleware in this order:
+  1. `pino-http` request logger, with `genReqId` using the incoming `x-request-id` header or `crypto.randomUUID()`. Also set the `x-request-id` response header.
+  2. `helmet()`: security headers.
+  3. `cors({ origin: env.CORS_ORIGINS })`
+  4. `express.json({ limit: '1mb' })`
+  5. `express-rate-limit` on `/admin` (for example 300 requests per 15 minutes per IP).
+  6. Routers.
+  7. The `notFound` handler: 404 as `{ error: 'Route not found' }`.
+  8. The `errorHandler`.
+- [ ] **`middleware/errorHandler.ts`**:
+  - `AppError` becomes its own status code and `{ error, code, details?, requestId }`.
+  - A `ZodError` becomes 400.
+  - A JSON body parse error (`err.type === 'entity.parse.failed'`) becomes 400.
+  - Anything else gets logged with its stack and becomes 500 with `{ error: 'Internal server error', requestId }`.
+  - **Never send a stack trace or SQL error text to the client.**
+- [ ] **`middleware/validate.ts`**: `validate({ body?, params?, query? })` takes zod schemas, parses the request, and puts the parsed values in `res.locals.validated`.
+  - Express 5 gotcha: `req.query` is read-only in Express 5, so don't assign to it.
+- [ ] **`server.ts`**:
+  - Create the app and call `listen(env.PORT)`.
+  - On `SIGTERM` or `SIGINT`: log it, call `server.close()` (stop accepting new connections and let in-flight requests finish), then `pool.end()`, then exit 0.
+  - Add a 10-second timeout that forces exit 1 if shutdown hangs.
+  - Handle `unhandledRejection` and `uncaughtException`: log them at `fatal` level and exit. A process in an unknown state should restart, not limp on.
+- [ ] **Health routes**:
+  - `GET /health` returns `{ status: 'ok' }`. Keep it for compatibility.
+  - `GET /health/live` returns 200 if the process is up.
+  - `GET /health/ready` runs `SELECT 1`. It returns 200 if the database is reachable and 503 if not.
+
+**Done when**
+
+- [ ] `npm run dev:api2` starts on port 4001 and logs JSON (pretty in dev).
+- [ ] Every log line for a request has the same request id.
+- [ ] `curl -i localhost:4001/nope` returns a 404 JSON response with an `x-request-id` header.
+- [ ] Removing `DB_PASSWORD` from `.env` makes startup fail with a clear message.
+- [ ] Ctrl+C prints "shutting down" and exits cleanly.
+
+---
+
+## Phase 4: Production database layer (1 day)
+
+**Goal:** a correct, safe and reusable way to talk to MySQL.
+
+**Learn first:**
+
+- Connection pools: why you don't open a connection per request
+- Prepared statements (`execute`) vs `query`, and how they prevent SQL injection
+- Transactions, `COMMIT` and `ROLLBACK`
+- InnoDB's default isolation level (`REPEATABLE READ`)
+- `SELECT ... FOR UPDATE` row locks
+- Deadlocks
+
+**Tasks**
+
+- [ ] **`db/pool.ts`**: create the pool with mysql2/promise, using values from `env`. The important options:
+
+  | Option | Value | Why |
+  |---|---|---|
+  | `connectionLimit` | `env.DB_POOL_SIZE` (10) | Maximum open connections from this process |
+  | `waitForConnections` | `true` | Queue requests when all connections are busy, instead of failing |
+  | `queueLimit` | e.g. `100` | Fail fast instead of queueing forever under overload |
+  | `maxIdle`, `idleTimeout` | `10`, `60000` | Close idle connections |
+  | `enableKeepAlive`, `keepAliveInitialDelay` | `true`, `10000` | Detect connections the network silently dropped |
+  | `connectTimeout` | `10000` | Don't hang forever if MySQL is down |
+  | `timezone` | `'Z'` | mysql2 converts JS `Date` values as UTC |
+  | `charset` | `'utf8mb4'` | Matches the database |
+  | `namedPlaceholders` | `true` | Lets you write `WHERE id = :id` (optional, but readable) |
+  | `multipleStatements` | `false` (the default) | **Must stay false** for the app pool |
+
+  - On each new connection, set the session to UTC: `pool.on('connection', (conn) => conn.query("SET time_zone = '+00:00'"))`. Then `CURRENT_TIMESTAMP` and `NOW()` are UTC too.
+  - Export a `verifyDatabaseConnection()` function that runs `SELECT 1`. Call it in `server.ts` **before** `listen`: if the database is unreachable at startup, fail fast with a clear log message.
+- [ ] **`db/transaction.ts`**: `withTransaction<T>(fn: (conn) => Promise<T>): Promise<T>`.
+  - Get a connection, `beginTransaction`, run `fn`, then `commit`.
+  - On any error, `rollback` and re-throw.
+  - **Always** `release()` the connection in `finally`. A leaked connection eventually freezes the whole app once the pool is empty.
+- [ ] **A shared type for "something you can run SQL on"**: a `Queryable` type covering both the pool and a single connection. Every repository function takes it as its first argument, so the same function works inside and outside a transaction.
+- [ ] **`db/errors.ts`**: map MySQL error codes to your errors.
+  - `ER_DUP_ENTRY` (1062) → `ConflictError`
+  - `ER_NO_REFERENCED_ROW_2` (1452) → `ValidationError`
+  - `ER_CHECK_CONSTRAINT_VIOLATED` (3819) → `ValidationError`
+  - `ER_LOCK_DEADLOCK` (1213) is **retryable**. `withTransaction` should retry it up to 3 times.
+- [ ] **Rules for all SQL from now on:**
+  - Always use placeholders (`?` or `:name`). **Never build SQL with string concatenation or template literals containing user input.**
+  - Select explicit columns, never `SELECT *`.
+  - Type the results with `RowDataPacket` / `ResultSetHeader` from mysql2, then convert rows to API objects in `campaign.mapper.ts` (`snake_case` to `camelCase`, `Date` to an ISO string).
+  - mysql2 returns `JSON` columns already parsed into objects.
+
+**Done when**
+
+- [ ] `/health/ready` returns 200, and returns 503 after `brew services stop mysql`. Start MySQL again afterwards.
+- [ ] A tiny test transaction that throws leaves no row in the database (rollback works).
+- [ ] You can explain why `release()` must be in `finally`.
+
+---
+
+## Phase 5: Read endpoints (1–2 days)
+
+**Goal:** the three read endpoints, with the response shapes from the contract.
+
+**Learn first:** `JOIN`s, `GROUP BY` and aggregates, subqueries vs window functions (`ROW_NUMBER() OVER (...)`), and reading `EXPLAIN` output.
+
+**Tasks**
+
+- [ ] **`campaign.schemas.ts`**: a zod schema for the `campaignId` param. It must be a UUID. An invalid id returns 400, not a database query.
+- [ ] **`GET /admin/campaigns`**: list campaigns that aren't deleted, newest first, each with its latest version number and status.
+  - Try writing it twice: once with a subquery and `MAX(version)`, and once with `ROW_NUMBER() OVER (PARTITION BY campaign_id ORDER BY version DESC)`.
+  - Run `EXPLAIN` on both and compare.
+  - Return `updatedAt` too.
+- [ ] **`GET /admin/campaigns/:campaignId/versions`**: all versions, newest first. Return 404 if the campaign doesn't exist or is deleted. An empty list is not an error, but a missing campaign is.
+- [ ] **`GET /storefront/campaigns/active`**: the single campaign to show now. It must be:
+  - not deleted
+  - its **latest published** version
+  - inside its schedule window (`starts_at IS NULL OR starts_at <= UTC_TIMESTAMP(3)`, and `ends_at IS NULL OR ends_at > UTC_TIMESTAMP(3)`)
+  - the most recently published one, if several qualify
+  - Return 404 `{ error: 'No active campaign' }` if none match.
+- [ ] Add `Cache-Control: public, max-age=30` to the storefront response. It's public and read-heavy. Explain why the admin endpoints must not be cached.
+- [ ] Run `EXPLAIN` on the storefront query and confirm it uses `idx_cv_status_published`.
+
+**Done when**
+
+- [ ] After `npm run seed`, all three endpoints return the documented shapes. Compare them with the old API on port 4000.
+- [ ] `GET /admin/campaigns/not-a-uuid/versions` returns 400.
+- [ ] A random valid UUID returns 404.
+
+---
+
+## Phase 6: Write endpoints with transactions (2–3 days)
+
+**Goal:** create, save draft, publish and delete, correct even under concurrent requests.
+
+**Learn first:**
+
+- Race conditions
+- Lost updates
+- Pessimistic locking (`SELECT ... FOR UPDATE`) vs optimistic locking (a version column)
+- Idempotency
+- Soft delete
+
+**The locking pattern used everywhere below:** start a transaction, then lock the campaign's row:
+
+```sql
+SELECT id FROM campaigns WHERE public_id = ? AND deleted_at IS NULL FOR UPDATE
+```
+
+Any other request touching the **same** campaign now waits until you commit. Requests for **other** campaigns aren't blocked. This one line fixes the old API's race conditions. The unique keys from Phase 2 are the safety net if you ever forget it.
+
+**Tasks**
+
+- [ ] **`POST /admin/campaigns`**:
+  - Validate the body: `name` is a trimmed string of 1–255 characters, defaulting to `'Untitled Campaign'`.
+  - In one transaction, insert the campaign (with `public_id = crypto.randomUUID()`) and version 1 as a draft with `{ blocks: [] }`.
+  - Return 201.
+- [ ] **`POST /admin/campaigns/:campaignId/draft`**:
+  - Validate the body: `configJson` must pass `campaignConfigSchema`, `name` is optional, and `startsAt`/`endsAt` are optional ISO datetimes with `endsAt > startsAt`. Invalid input returns 400 with zod's `details`.
+  - In one transaction:
+    1. Lock the campaign (404 if missing).
+    2. If `name` was given, update `campaigns.name`.
+    3. If a draft exists, update its `config_json`, `starts_at` and `ends_at`. Return 200 "Draft updated".
+    4. Otherwise compute `COALESCE(MAX(version), 0) + 1` **while holding the lock** and insert a new draft. Return 201 "Draft created".
+- [ ] **`POST /admin/campaigns/:campaignId/publish`**:
+  - In one transaction:
+    1. Lock the campaign.
+    2. Find its draft. Return 409 `'No draft to publish'` if there isn't one.
+    3. Re-validate `config_json` with `campaignConfigSchema`. Data in the database may predate a schema change.
+    4. **Promote the draft in place:** `UPDATE ... SET status = 'published', published_at = UTC_TIMESTAMP(3)`.
+  - This replaces the old INSERT + DELETE and keeps the version number stable.
+  - Rule: published rows are **immutable**. Make sure no code path ever updates a published row.
+- [ ] **`DELETE /admin/campaigns/:campaignId`**:
+  - **Soft delete**: set `deleted_at = UTC_TIMESTAMP(3)`.
+  - Deleting an already-deleted campaign returns 404.
+  - The campaign disappears from the list and from the storefront. Its history stays in the database for audits.
+- [ ] Every write returns exactly the contract shapes. Check with the admin UI in Phase 7.
+
+**Done when**
+
+- [ ] Create → edit → save draft → publish → edit again works with `curl`. The new draft gets version N+1.
+- [ ] After publishing, the storefront endpoint returns the new version.
+- [ ] You can explain step by step what happens when two people click "Publish" at the same moment.
+
+---
+
+## Phase 7: Connect the front ends (half a day)
+
+**Goal:** the admin app and storefront run on your API, and the old one is retired.
+
+**Tasks**
+
+- [ ] Admin: in `apps/admin/vite.config.ts`, change the `/admin` proxy target to `http://localhost:4001`.
+- [ ] Storefront: replace the hard-coded `API_URL` in `apps/storefront/src/App.tsx` with `import.meta.env.VITE_API_URL`. Add `apps/storefront/.env` containing `VITE_API_URL=http://localhost:4001`. Hard-coded URLs are a production smell.
+- [ ] Update the root `dev` script to run `api-v2` instead of `api`.
+- [ ] Click through everything in the browser:
+  - Create a campaign, add each block type, save, publish.
+  - Check the versions page.
+  - Check that the storefront shows the published campaign.
+  - Delete a campaign.
+- [ ] Watch your API logs while you click. Each request should be one tidy log line with a status and duration.
+- [ ] Set the root MySQL password now (see Phase 1).
+- [ ] Delete `services/api`, or move it to an `archive/` folder. Update the README: ports, setup steps, the `migrate` and `seed` commands.
+
+**Done when**
+
+- [ ] The whole app works end to end on your backend, with `root` password-protected.
+
+---
+
+## Phase 8: Automated tests (2 days)
+
+**Goal:** proof that your API works, including under concurrency. Interviewers love this.
+
+**Learn first:** unit vs integration tests, test isolation, Vitest basics, and Supertest.
+
+**Tasks**
+
+- [ ] Run tests against **`nordcart_test`** using `.env.test`. Add a guard in `tests/setup.ts` that **throws if `DB_NAME` doesn't end in `_test`**. That protects your dev data.
+- [ ] Before the test run, migrate the test database. Before each test, clear the tables with `DELETE`, children first: `campaign_versions`, then `campaigns`, then `users`. The app user can't `TRUNCATE`.
+- [ ] Use `createApp()` with supertest. No real port needed.
+- [ ] Write tests for:
+  - Every endpoint's happy path, checked against the contract shapes
+  - Validation: invalid UUID → 400, invalid `configJson` → 400 with `details`, malformed JSON body → 400
+  - 404s: unknown campaign, deleted campaign, no active storefront campaign
+  - Publish with no draft → 409
+  - Storefront scheduling: a future `starts_at` is not shown, a past `ends_at` is not shown
+  - **Concurrency:** fire 10 parallel `POST /draft` requests at a new campaign with `Promise.all`. Expect no 500s and exactly one draft row in the database.
+  - **Concurrency:** fire 2 parallel publishes. Expect one 200 and one 409, and exactly one new published row.
+  - Error responses never contain SQL text or stack traces.
+- [ ] Add a `test` script, and run `typecheck` + `test` before every commit.
+
+**Done when**
+
+- [ ] `npm -w services/api-v2 test` is green.
+- [ ] Temporarily removing the `FOR UPDATE` line makes a concurrency test fail. Put it back afterwards. That shows your tests catch real bugs.
+
+---
+
+## Phase 9: Authentication and authorization (2–3 days)
+
+**Goal:** only logged-in users can use `/admin`. Only admins can delete.
+
+**Learn first:**
+
+- Password hashing (argon2 or bcrypt; never plain hashes like SHA-256)
+- Sessions vs JWT
+- `httpOnly`, `secure` and `sameSite` cookies
+- CSRF
+- 401 vs 403
+
+**Recommended approach:** server-side sessions stored in MySQL, using an `httpOnly` cookie.
+
+- The admin app talks to the API through the Vite proxy (same origin), so cookies just work. No CORS credential setup is needed.
+- Sessions are also easy to revoke, which JWTs are not.
+
+**Tasks**
+
+- [ ] Migration `004_create_sessions.sql`:
+  - Columns: `id` (random token, stored **hashed**), `user_id` (foreign key, cascade on delete), `expires_at`, `created_at`
+  - An index on `expires_at` for cleaning up old sessions
+- [ ] A `scripts/create-admin.ts` command that creates a user with an argon2-hashed password (`@node-rs/argon2`, or `bcrypt`).
+- [ ] `POST /auth/login`:
+  - Validate the body. Look up the user and verify the password.
+  - On failure, return **the same 401 message whether the email or the password was wrong**. Don't reveal which emails exist.
+  - Create a session and set the cookie: `httpOnly`, `sameSite: 'lax'`, `secure` in production.
+  - Add a stricter rate limit (for example 5 attempts per 15 minutes per IP).
+- [ ] `POST /auth/logout` deletes the session. `GET /auth/me` returns the current user.
+- [ ] `requireAuth` middleware: read the cookie, load a valid session, and put the user on `res.locals.user`. Otherwise return 401.
+- [ ] `requireRole('admin')` middleware: returns 403 for editors. Apply it to `DELETE`.
+- [ ] Fill in `created_by` on campaigns and versions from the logged-in user.
+- [ ] Front-end work (small):
+  - A login page in the admin app
+  - Redirect to it when any API call returns 401
+  - A logout button
+
+**Done when**
+
+- [ ] `/admin/*` without a cookie returns 401. Editors get 403 on delete.
+- [ ] The `users` table contains no plain-text passwords.
+- [ ] There are tests for all of the above.
+
+---
+
+## Phase 10: Production readiness and deployment (2–3 days)
+
+**Goal:** the API can be built, shipped and run anywhere.
+
+**Tasks**
+
+- [ ] **Production build.** `@nordcart/shared` exports raw TypeScript (`"main": "./src/index.ts"`), which plain `node` can't run.
+  - Bundle the API with `tsup` or `esbuild` into `dist/server.js`. The bundle includes the shared package.
+  - Add `"build"` and `"start": "node dist/server.js"` scripts.
+- [ ] **Dockerfile** (multi-stage):
+  - Build stage: install dependencies and build.
+  - Runtime stage: production dependencies only, run as a non-root `node` user, `NODE_ENV=production`.
+  - Add a `HEALTHCHECK` on `/health/live`.
+- [ ] **docker-compose**: MySQL 8.4 (with a healthcheck), plus a one-off `migrate` service, plus the API. The API starts only after MySQL is healthy and migrations have finished.
+- [ ] **Pagination** on `GET /admin/campaigns` (`?limit=20&cursor=...`). Explain cursor vs offset pagination.
+- [ ] **Request timeouts**: set `server.requestTimeout` and `server.headersTimeout`.
+- [ ] **CI**: a GitHub Actions workflow that starts a MySQL service container, then runs migrate, typecheck and tests on every push.
+- [ ] **Backups:**
+  - `mysqldump --single-transaction nordcart_dev > backup.sql`
+  - Practice restoring into a new database. A backup you've never restored isn't a backup.
+- [ ] **Deploy** (optional): Railway, Render or Fly.io for the API, with a managed MySQL. Put secrets in the platform's secret store, never in the repo.
+
+**Done when**
+
+- [ ] `docker compose up` on a clean machine brings up a working, migrated API.
+- [ ] CI is green on GitHub.
+
+---
+
+## Interview preparation
+
+### 30-second pitch
+
+> "NordCart Studio is a campaign management platform. Marketers build landing pages from blocks in a React admin, publish versioned snapshots, and a storefront renders whichever campaign is currently active.
+> I built the backend in Node.js, Express 5 and TypeScript on MySQL. It uses a layered architecture with versioned SQL migrations and least-privilege database users. Writes are transactional, with row-level locking, so concurrent edits can't corrupt version history. The database itself enforces one draft per campaign and unique version numbers.
+> The block config is validated with Zod schemas shared between the front end and back end. It also has session auth with roles, structured logging with request IDs, graceful shutdown, and integration tests including concurrency tests, running in CI."
+
+### Design decisions you must be able to defend
+
+| Decision | Why | Trade-off |
+|---|---|---|
+| Separate `campaigns` and `campaign_versions` tables | Campaign data isn't repeated per version; version history is clean | One extra join |
+| Internal `BIGINT` id + public UUID | Fast joins and small indexes; ids can't be guessed or enumerated | Two id columns |
+| Generated column + `UNIQUE` for "one draft" | The database enforces the rule even if the code has a bug | Less obvious to readers, so comment it |
+| `SELECT ... FOR UPDATE` on the campaign row | Serializes writes per campaign; no duplicate versions | Concurrent writes to the same campaign wait |
+| Promote the draft in place on publish | One statement, version numbers stay stable | None worth worrying about |
+| Soft delete | Audit trail; recovery from mistakes | Every query must filter `deleted_at IS NULL` |
+| `config_json` as a JSON column | Flexible block structure; validated by a shared Zod schema | Can't easily query inside blocks |
+| Migrations as a separate step | Safe with many instances; the app user has no DDL rights | One more deploy step |
+| Sessions instead of JWT | Easy to revoke; `httpOnly` cookies are safe from XSS token theft | Needs a database lookup per request |
+
+### Questions to practise answering
+
+1. What is a connection pool? What happens when it's exhausted?
+2. How do you prevent SQL injection? Why is `execute` safer than building strings?
+3. Walk me through what happens when two users publish the same campaign at the same time.
+4. What's the difference between a `UNIQUE` index and a normal index? Explain the leftmost-prefix rule.
+5. Why store times in UTC? Why `DATETIME(3)` instead of `TIMESTAMP`?
+6. How does Express find your error handler? What changed in Express 5?
+7. What does graceful shutdown mean, and why does it matter with Kubernetes or Docker?
+8. How would you scale this to many API instances? Which parts are already safe, and which aren't (for example the in-memory rate limiter)?
+9. How do you change the database schema with zero downtime?
+10. Liveness vs readiness: what's the difference, and what does each one check?
+
+---
+
+## Learning resources
+
+- **Node.js:** the official docs (nodejs.org/docs): Event loop, Modules, Process signals
+- **Express 5:** expressjs.com: "Using middleware", "Error handling", "Migrating to Express 5"
+- **mysql2:** the README and documentation on GitHub (sidorares/node-mysql2): pools, prepared statements, the promise API
+- **MySQL Reference Manual (8.4 / 9.x):** "InnoDB Locking", "Transaction Isolation Levels", "CREATE INDEX", "Generated Columns", "CHECK Constraints"
+- **use-the-index-luke.com:** the best free guide to SQL indexing
+- **zod:** zod.dev
+- **Practice:** write every query in the `mysql` CLI first and run `EXPLAIN` on it, then move it into code
+
+## Rough timeline
+
+About 3–4 weeks part-time.
+
+| Week | Phases |
+|---|---|
+| 1 | 0, 1, 2 |
+| 2 | 3, 4, 5 |
+| 3 | 6, 7, 8 |
+| 4 | 9, 10, interview practice |
