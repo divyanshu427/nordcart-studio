@@ -10,6 +10,7 @@ How to use this plan:
 - Read the **Learn first** topics before you write code for that phase.
 - Try every task yourself first. Some phases have a reference answer inside a collapsed `<details>` block. Open it only to check your work or when you're truly stuck.
 - After each phase, commit to git and ask Claude to review the phase.
+- **Study notes:** each finished phase gets a study guide in [`docs/learning/`](docs/learning/README.md), explaining everything built and why, with exercises, self-check questions and interview answers.
 
 ---
 
