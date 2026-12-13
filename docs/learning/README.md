@@ -24,7 +24,7 @@ For each phase:
 | 4 | [Database layer: transactions, deadlocks, error mapping](phase-4-database-layer.md) | Done |
 | 5 | [Read endpoints: layers, API contract, query performance](phase-5-read-endpoints.md) | Done |
 | 6 | [Write endpoints: transactions, locking, concurrency](phase-6-write-endpoints.md) | Done |
-| 7 | Connecting the front ends | Not started |
+| 7 | [Connecting the front ends: proxy, env vars, smoke test, root password](phase-7-connect-frontends.md) | Done |
 | 8 | Automated tests | Not started |
 | 9 | Authentication and authorization | Not started |
 | 10 | Production build and deployment | Not started |
@@ -154,3 +154,9 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **Defence in depth** | Several independent safeguards (lock, SQL guard, unique key) so one mistake isn't fatal | Phase 6 |
 | **Trigger** | SQL that MySQL runs automatically on INSERT/UPDATE/DELETE; needs SUPER when binary logging is on | Phase 6 |
 | **Binary log (binlog)** | MySQL's log of every change, used for replication and point-in-time recovery | Phase 6 |
+| **Dev-server proxy** | The front end's dev server forwards API paths to the backend, so the browser sees one origin (no CORS) | Phase 7 |
+| **Reverse proxy** | A server (nginx, a load balancer) in front of the app that forwards requests to it; the production version of the dev proxy | Phase 7 |
+| **Build-time env variable** | A value baked into the front-end bundle when it's built (`VITE_*`); public, never secret | Phase 7 |
+| **Smoke test** | A fast, broad, shallow check that the main path works on the real running system | Phase 7 |
+| **Baseline** | The state before a change (typecheck/test results), so you know which problems were already there | Phase 7 |
+| **`umask`** | Default permissions for new files; `umask 077` makes them readable only by you | Phase 7 |

@@ -61,6 +61,8 @@ export type CampaignStatus = 'draft' | 'published';
 export interface CampaignVersion {
   id: number;
   campaignId: string;
+  /** The campaign's name (it lives on the campaign, not on each version). The editor reads it. */
+  name: string;
   version: number;
   status: CampaignStatus;
   startsAt: string | null;
@@ -68,6 +70,8 @@ export interface CampaignVersion {
   configJson: CampaignConfig;
   createdBy: string | null;
   createdAt: string;
+  /** When it was published (ISO 8601 UTC); null for a draft. */
+  publishedAt: string | null;
 }
 
 export interface CampaignSummary {

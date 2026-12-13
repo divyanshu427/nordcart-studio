@@ -655,21 +655,30 @@ Any other request touching the **same** campaign now waits until you commit. Req
 
 **Tasks**
 
-- [ ] Admin: in `apps/admin/vite.config.ts`, change the `/admin` proxy target to `http://localhost:4001`.
-- [ ] Storefront: replace the hard-coded `API_URL` in `apps/storefront/src/App.tsx` with `import.meta.env.VITE_API_URL`. Add `apps/storefront/.env` containing `VITE_API_URL=http://localhost:4001`. Hard-coded URLs are a production smell.
-- [ ] Update the root `dev` script to run `api-v2` instead of `api`.
-- [ ] Click through everything in the browser:
+- [x] Admin: in `apps/admin/vite.config.ts`, change the `/admin` proxy target to `http://localhost:4001`.
+- [x] Storefront: replace the hard-coded `API_URL` in `apps/storefront/src/App.tsx` with `import.meta.env.VITE_API_URL`. Add `apps/storefront/.env` containing `VITE_API_URL=http://localhost:4001`. Hard-coded URLs are a production smell.
+- [x] Update the root `dev` script to run `api-v2` instead of `api`.
+- [ ] Click through everything in the browser (**your manual check**; the same request sequence is automated by `npm run smoke`, which passes):
   - Create a campaign, add each block type, save, publish.
   - Check the versions page.
   - Check that the storefront shows the published campaign.
   - Delete a campaign.
-- [ ] Watch your API logs while you click. Each request should be one tidy log line with a status and duration.
-- [ ] Set the root MySQL password now (see Phase 1).
-- [ ] Delete `services/api`, or move it to an `archive/` folder. Update the README: ports, setup steps, the `migrate` and `seed` commands.
+- [x] Watch your API logs while you click. Each request should be one tidy log line with a status and duration.
+- [x] Set the root MySQL password now (see Phase 1).
+- [x] Delete `services/api`, or move it to an `archive/` folder. Update the README: ports, setup steps, the `migrate` and `seed` commands.
+
+- [x] Results and extras from Phase 7:
+  - **Contract fix:** the admin had 2 type errors because the shared `CampaignVersion` type lacked `name`. Added `name` and `publishedAt` to the shared type, so the API and both front ends now typecheck against one contract (`npm run typecheck`).
+  - The admin proxy target can be overridden with `API_PROXY_TARGET`. The storefront throws a clear error if `VITE_API_URL` is missing. `.env.development` isn't committed; `.env.example` is. (`VITE_` variables are public: they're inlined into the browser bundle.)
+  - **`npm run smoke`**: replays the admin's real request sequence through the Vite proxy (list → create → load editor → save every block type → publish → storefront with CORS → edit to v2 → versions → delete), cleans up after itself, and exits 1 on failure.
+  - **Logs:** one line per request in development (`GET /admin/campaigns 200 3ms · req <id>`), via `quietReqLogger` and pino-pretty's `messageFormat`. Production JSON keeps `req`, `res`, `responseTime` and `reqId`. Fixed the message showing `/campaigns` instead of `/admin/campaigns` (`req.originalUrl`).
+  - **Root password set.** It's stored in a mode-600 file for you to move into a password manager. No password → `ERROR 1045`. API, migrations and all 92 tests are unaffected (they never used root). The study guides now say `mysql -uroot -p`.
+  - The old API and its `docker-compose.yml` moved to `archive/old-api/` (not a workspace; removing it also removed `uuid` from the lockfile).
+  - New root scripts: `dev` (API v2), `db:migrate`, `db:seed`, `db:reset`, `test`, `typecheck`, `smoke`. README rewritten.
 
 **Done when**
 
-- [ ] The whole app works end to end on your backend, with `root` password-protected.
+- [x] The whole app works end to end on your backend (smoke test), with `root` password-protected. Visual browser check: pending, yours.
 
 ---
 

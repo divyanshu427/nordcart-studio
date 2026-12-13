@@ -61,8 +61,8 @@ export interface ActiveCampaignRow extends RowDataPacket {
 
 // ---- API shapes ----
 
-/** The version object the admin app receives. It also carries the campaign name (the editor reads it). */
-export type CampaignVersionResponse = CampaignVersion & { name: string; publishedAt: string | null };
+/** The version object the admin app receives (the shared contract type, which includes `name` and `publishedAt`). */
+export type CampaignVersionResponse = CampaignVersion;
 
 export interface ActiveCampaignResponse {
   campaignId: string;

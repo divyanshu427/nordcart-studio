@@ -327,7 +327,7 @@ Transactions, deadlocks and constraint errors are behaviour of **MySQL**. A fake
 
 ## Try it yourself
 
-1. **Feel a transaction by hand.** Open two terminals with `mysql -uroot nordcart_dev`.
+1. **Feel a transaction by hand.** Open two terminals with `mysql -uroot -p nordcart_dev`.
    - Terminal 1: `START TRANSACTION; UPDATE campaigns SET name = 'changed' WHERE id = 1;`
    - Terminal 2: `SELECT name FROM campaigns WHERE id = 1;` still shows the **old** name (isolation).
    - Terminal 1: `ROLLBACK;`. Terminal 2 again: unchanged.
@@ -340,7 +340,7 @@ Transactions, deadlocks and constraint errors are behaviour of **MySQL**. A fake
    - Then run `SHOW ENGINE INNODB STATUS\G` and find the "LATEST DETECTED DEADLOCK" section. Afterwards, `ROLLBACK;` in both terminals.
 3. **See a lock wait.** As in exercise 2, but only terminal 2 tries to lock row 1 while terminal 1 holds it. Watch it wait, then `ROLLBACK` in terminal 1 and see it continue immediately.
 4. **Break the leak test yourself.** Remove `connection.release()` in `transaction.ts`, then run `npx vitest run tests/db.integration.test.ts -t "never leaks" --testTimeout=5000` from `services/api-v2`. Restore it afterwards.
-5. **Try the injection yourself:** `mysql -uroot nordcart_dev -e "SELECT name FROM campaigns WHERE name = 'nothing' OR '1'='1'"`. Now imagine that string came from a search box.
+5. **Try the injection yourself:** `mysql -uroot -p nordcart_dev -e "SELECT name FROM campaigns WHERE name = 'nothing' OR '1'='1'"`. Now imagine that string came from a search box.
 6. **Read the mapping in action:** in `tests/db.integration.test.ts`, change one expected code (e.g. `DUPLICATE_ENTRY` → `DUPLICATE`), run the tests and read the failure message. Undo it.
 
 ## Self-check questions

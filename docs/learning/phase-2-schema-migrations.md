@@ -495,7 +495,7 @@ In Phase 4, `db/errors.ts` will turn these MySQL errors into API responses: 1062
 1. **Look at the real schema MySQL stores:**
 
    ```bash
-   mysql -uroot nordcart_dev -e "SHOW CREATE TABLE campaign_versions\G"
+   mysql -uroot -p nordcart_dev -e "SHOW CREATE TABLE campaign_versions\G"
    ```
 
    Find each constraint and index from this guide.
@@ -526,7 +526,7 @@ In Phase 4, `db/errors.ts` will turn these MySQL errors into API responses: 1062
    - Then delete the file and run `npm run db:reset`. (Why is a reset needed? Because the database recorded 004 as applied, and the runner now refuses: "applied but the file no longer exists".)
 6. **Break the config:** run `DB_POOL_SIZE=0 npm run migrate:status` and read the message.
 7. **Trip the lock yourself:**
-   - In one terminal: `mysql -uroot -e "SELECT GET_LOCK('nordcart_migrate_nordcart_dev', 60); SELECT SLEEP(20);"`
+   - In one terminal: `mysql -uroot -p -e "SELECT GET_LOCK('nordcart_migrate_nordcart_dev', 60); SELECT SLEEP(20);"`
    - In another: `npm run migrate` and watch it wait.
 
 ## Self-check questions

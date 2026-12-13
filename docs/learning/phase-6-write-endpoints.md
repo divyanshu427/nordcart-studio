@@ -15,7 +15,7 @@
 
 ## 1. Why this phase matters: what was wrong in the old API
 
-The old `services/api/src/routes/admin.ts` "worked" when one person clicked one button at a time. Under real conditions it didn't:
+The old `services/api/src/routes/admin.ts` (now in `archive/old-api/`) "worked" when one person clicked one button at a time. Under real conditions it didn't:
 
 | Old code | Problem |
 |---|---|
@@ -343,7 +343,7 @@ They cover:
 
    zsh tip: put headers in quotes directly. `J='-H content-type:...'; curl $J` does **not** split into two arguments in zsh, so curl sends a broken header and Node answers 400 with an empty body. This happened while building this phase.
 
-2. **Watch a lock wait** with two terminals running `mysql -uroot nordcart_dev`:
+2. **Watch a lock wait** with two terminals running `mysql -uroot -p nordcart_dev`:
 
    ```sql
    -- terminal 1

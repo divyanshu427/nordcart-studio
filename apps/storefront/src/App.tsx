@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import type { CampaignConfig } from '@nordcart/shared';
 import { BlockRenderer } from './components/BlockRenderer';
 
-const API_URL = 'http://localhost:4000';
+// Set per environment (apps/storefront/.env.development, or the build server's
+// environment for production). VITE_ variables are baked into the JavaScript
+// sent to browsers, so they must never hold secrets.
+const API_URL = import.meta.env.VITE_API_URL;
+if (!API_URL) {
+  throw new Error('VITE_API_URL is not set. Copy apps/storefront/.env.example to .env.development.');
+}
 
 interface ActiveCampaign {
   campaignId: string;

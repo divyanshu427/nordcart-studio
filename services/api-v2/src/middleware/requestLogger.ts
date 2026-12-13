@@ -16,8 +16,20 @@ import { logger } from '../lib/logger.js';
 /** Only short, plain ids are accepted: stops attackers injecting junk into logs. */
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
+/**
+ * The full path. Inside a mounted router (app.use('/admin', router)) Express
+ * strips the mount point from req.url ('/campaigns'); originalUrl keeps it
+ * ('/admin/campaigns').
+ */
+const fullUrl = (req: { url?: string }): string => (req as { originalUrl?: string }).originalUrl ?? req.url ?? '';
+
 export const requestLogger = pinoHttp({
   logger,
+
+  // Lines logged DURING a request (req.log.info(...)) carry just { reqId }
+  // instead of a copy of the whole request. The final "GET /x 200 3ms" line
+  // still has req, res and responseTime.
+  quietReqLogger: true,
 
   genReqId(req, res) {
     const incoming = req.headers['x-request-id'];
@@ -34,8 +46,8 @@ export const requestLogger = pinoHttp({
   },
 
   customSuccessMessage: (req, res, responseTime) =>
-    `${req.method} ${req.url} ${res.statusCode} ${Math.round(responseTime)}ms`,
-  customErrorMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode} failed`,
+    `${req.method} ${fullUrl(req)} ${res.statusCode} ${Math.round(responseTime)}ms`,
+  customErrorMessage: (req, res) => `${req.method} ${fullUrl(req)} ${res.statusCode} failed`,
 
   // Keep request logs small: no headers (they can contain cookies/tokens).
   serializers: {

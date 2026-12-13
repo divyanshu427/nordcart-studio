@@ -1,45 +1,109 @@
 # NordCart Studio
 
 Campaign management system with a block-based editor, versioned publishing, and storefront rendering.
-
-## Quick Start
-
-```bash
-# 1. Start MySQL
-npm run dev:db
-
-# 2. Install dependencies
-npm install
-
-# 3. Run all services
-npm run dev
-```
+Full stack: React + Vite front ends, a Node.js/Express 5 API, and MySQL 8+.
 
 ## Services
 
-| Service    | Port | Description                          |
-|------------|------|--------------------------------------|
-| Admin      | 5173 | Block-based campaign editor          |
-| Storefront | 5174 | Renders active published campaigns   |
-| API        | 4000 | Express API with MySQL persistence   |
-| MySQL      | 3306 | Docker container                     |
+| Service    | Port | Code                 | Description                                             |
+|------------|------|----------------------|---------------------------------------------------------|
+| Admin      | 5173 | `apps/admin`         | Block-based campaign editor (proxies `/admin` → API)    |
+| Storefront | 5174 | `apps/storefront`    | Shows the active published campaign                     |
+| API        | 4001 | `services/api-v2`    | Express 5 + TypeScript + mysql2, layered, fully tested  |
+| MySQL      | 3306 | (local install)      | Databases `nordcart_dev` and `nordcart_test`            |
 
-## Project Structure
+## Setup (first time)
+
+**Needs:** Node.js 22+ and MySQL 8.0+ (e.g. `brew install mysql && brew services start mysql`).
+
+1. **Install dependencies**
+
+   ```bash
+   npm install
+   ```
+
+2. **Create the databases and the two database users** (`mysql -uroot -p`). The app never uses root.
+
+   ```sql
+   CREATE DATABASE nordcart_dev  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+   CREATE DATABASE nordcart_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+
+   -- Runs migrations: may change table structure
+   CREATE USER 'nordcart_migrator'@'localhost' IDENTIFIED BY '<password 1>';
+   GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE ON nordcart_dev.*  TO 'nordcart_migrator'@'localhost';
+   GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE ON nordcart_test.* TO 'nordcart_migrator'@'localhost';
+
+   -- Used by the running API: rows only, no table changes
+   CREATE USER 'nordcart_app'@'localhost' IDENTIFIED BY '<password 2>';
+   GRANT SELECT, INSERT, UPDATE, DELETE ON nordcart_dev.*  TO 'nordcart_app'@'localhost';
+   GRANT SELECT, INSERT, UPDATE, DELETE ON nordcart_test.* TO 'nordcart_app'@'localhost';
+   ```
+
+   Generate passwords with `openssl rand -base64 24`. Background: [docs/learning/phase-1-mysql-setup.md](docs/learning/phase-1-mysql-setup.md).
+
+3. **Create the environment files.** Real values are never committed; only the `.env.example` files are.
+
+   ```bash
+   cp services/api-v2/.env.example services/api-v2/.env        # fill in both passwords
+   cp services/api-v2/.env.example services/api-v2/.env.test   # same, but DB_NAME=nordcart_test, NODE_ENV=test
+   cp apps/storefront/.env.example apps/storefront/.env.development
+   chmod 600 services/api-v2/.env services/api-v2/.env.test
+   ```
+
+4. **Create the tables and some sample data**
+
+   ```bash
+   npm run db:migrate
+   npm run db:seed
+   ```
+
+## Everyday commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the API, admin and storefront together (Ctrl+C stops all three) |
+| `npm run smoke` | With `dev` running: replays the admin's create → save → publish → delete flow and checks the storefront |
+| `npm test` | API test suite against the real `nordcart_test` database |
+| `npm run typecheck` | Type-checks the API and both front ends |
+| `npm run db:migrate` | Applies new migrations (`services/api-v2/migrations/*.sql`) |
+| `npm run db:seed` | Inserts sample campaigns (safe to run twice) |
+| `npm run db:reset` | Drops every table in the **dev** database, then re-runs migrations (refuses on anything not named `*_dev`/`*_test`) |
+
+## API
+
+| Method | Path | Success |
+|---|---|---|
+| GET | `/admin/campaigns` | `200` live campaigns, newest first, with their latest version |
+| GET | `/admin/campaigns/:campaignId/versions` | `200` all versions, newest first |
+| POST | `/admin/campaigns` | `201` new campaign with an empty draft v1 |
+| POST | `/admin/campaigns/:campaignId/draft` | `200` draft updated / `201` new draft version created |
+| POST | `/admin/campaigns/:campaignId/publish` | `200` draft promoted to published (`409` if there's no draft) |
+| DELETE | `/admin/campaigns/:campaignId` | `200` soft-deleted |
+| GET | `/storefront/campaigns/active` | `200` the campaign shoppers see now, or `404` |
+| GET | `/health/live`, `/health/ready` | liveness / readiness (database reachable) |
+
+Errors always look like `{ "error": "...", "code": "...", "details"?: [...], "requestId": "..." }`.
+
+## Project structure
 
 ```
 nordcart-studio/
   apps/
-    admin/          # React+Vite TS, schema-driven campaign editor
-    storefront/     # React+Vite TS, renders active campaign
+    admin/              React + Vite: schema-driven campaign editor
+    storefront/         React + Vite: renders the active campaign
   services/
-    api/            # Node.js API, MySQL storage
+    api-v2/             Express API: src/ (config, db, lib, middleware, modules), migrations/, scripts/, tests/
   packages/
-    shared/         # Shared TS types + Zod schemas
-  docker-compose.yml
+    shared/             Shared TypeScript types + Zod schemas (the API contract)
+  docs/learning/        Study notes for every build phase
+  archive/old-api/      The original API, kept for reference only
+  BACKEND_PLAN.md       The phase-by-phase plan this backend was built from
 ```
 
 ## Architecture
 
-- **Block Registry**: Each block type (hero, coupon, productGrid) is defined by a schema, defaults, inspector component, and renderer component
-- **Versioning**: Each publish creates an immutable snapshot. Storefront always reads the latest published version
-- **Schema-driven**: Zod schemas validate block data in both admin and API
+- **Block registry:** each block type (hero, coupon, productGrid) is defined by a schema, defaults, an inspector and a renderer.
+- **Versioning:** a campaign has at most one draft (enforced by a unique index). Publishing promotes the draft in place; published versions are immutable. The storefront shows each campaign's latest published version inside its schedule window.
+- **Schema-driven:** the same Zod schemas validate block data in the admin editor and in the API, on save and again before publishing.
+- **API layers:** routes → controller → service → repository → mapper. Writes run in transactions that lock the campaign row (`SELECT ... FOR UPDATE`), so concurrent saves and publishes stay correct.
+- **Production-minded:** least-privilege database users, migrations with checksums and a lock, structured JSON logs with request ids, graceful shutdown, health checks, rate limiting, security headers.

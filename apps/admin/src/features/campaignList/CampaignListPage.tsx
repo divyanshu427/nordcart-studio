@@ -41,7 +41,7 @@ export function CampaignListPage() {
 
       {error && (
         <div className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
-          Failed to load campaigns. Is the API running on port 4000?
+          Failed to load campaigns. Is the API running on port 4001?
         </div>
       )}
 

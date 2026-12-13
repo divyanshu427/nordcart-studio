@@ -357,7 +357,7 @@ Each rule has a test that fails when the rule breaks. That's the standard to aim
    ```
 
    Call the storefront endpoint again: Spring Preview now wins (most recently published). Then schedule it for tomorrow with `UPDATE campaign_versions SET starts_at = UTC_TIMESTAMP(3) + INTERVAL 1 DAY WHERE campaign_id = 2;` and watch Winter Sale come back. Restore with `npm -w services/api-v2 run db:reset && npm -w services/api-v2 run seed`.
-3. **Repeat the performance experiment.** Copy the data-generation SQL from section 5 into `mysql -uroot nordcart_test`, then run `EXPLAIN ANALYZE` on each variant, with and without `LIMIT 20`. Find `loops=` in each plan. Clean up with `DELETE FROM campaign_versions; DELETE FROM campaigns;`.
+3. **Repeat the performance experiment.** Copy the data-generation SQL from section 5 into `mysql -uroot -p nordcart_test`, then run `EXPLAIN ANALYZE` on each variant, with and without `LIMIT 20`. Find `loops=` in each plan. Clean up with `DELETE FROM campaign_versions; DELETE FROM campaigns;`.
 4. **Plant your own bug:** in `campaign.repository.ts`, change `starts_at <= ?` to `starts_at < ?`. Run `npm -w services/api-v2 test`. Which test fails, and why? Undo it.
 5. **See the layers:** put a `console.log` (temporarily!) at the top of the controller, service and repository functions for `listVersions`, call the endpoint, and watch the order. Remove them.
 

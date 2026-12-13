@@ -305,7 +305,7 @@ Also note: we left the unrelated `cruduser` account alone. It belongs to another
 If you ever need to rebuild it (a new laptop, or a teammate):
 
 ```bash
-mysql -uroot     # then paste the CREATE DATABASE / CREATE USER / GRANT statements from sections 3 and 4
+mysql -uroot -p     # then paste the CREATE DATABASE / CREATE USER / GRANT statements from sections 3 and 4
 cp services/api-v2/.env.example services/api-v2/.env         # fill in the passwords you chose
 cp services/api-v2/.env.example services/api-v2/.env.test    # same, but DB_NAME=nordcart_test, NODE_ENV=test
 chmod 600 services/api-v2/.env services/api-v2/.env.test
