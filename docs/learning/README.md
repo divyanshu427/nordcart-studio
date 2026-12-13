@@ -21,7 +21,7 @@ For each phase:
 | 1 | [MySQL databases, users and privileges](phase-1-mysql-setup.md) | Done |
 | 2 | [Schema design and migrations](phase-2-schema-migrations.md) | Done |
 | 3 | [Express skeleton: logging, errors, health checks, shutdown](phase-3-express-skeleton.md) | Done |
-| 4 | Database layer: transactions, error mapping (the pool was built in Phase 3) | Not started |
+| 4 | [Database layer: transactions, deadlocks, error mapping](phase-4-database-layer.md) | Done |
 | 5 | Read endpoints | Not started |
 | 6 | Write endpoints and concurrency | Not started |
 | 7 | Connecting the front ends | Not started |
@@ -111,3 +111,17 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **Fake (test double)** | A stand-in for a real dependency in tests (e.g. a database ping that always fails) | Phase 3 |
 | **supertest** | A library that sends HTTP requests to an Express app in memory, for tests | Phase 3 |
 | **Threat model** | What attackers could realistically do in a given setup. The same option can be safe locally and unsafe across a network. | Phase 3 |
+| **ACID** | Atomicity, Consistency, Isolation, Durability: the guarantees of a transaction | Phase 4 |
+| **Commit / rollback** | Make a transaction's changes permanent / undo all of them | Phase 4 |
+| **Connection leak** | Borrowing a pool connection and never returning it. Eventually the pool is empty and the app freezes. | Phase 4 |
+| **Isolation level** | How much concurrent transactions can see of each other. InnoDB default: REPEATABLE READ. | Phase 4 |
+| **Locking read (`FOR UPDATE`)** | A SELECT that locks the rows it reads until the transaction ends | Phase 4 |
+| **Deadlock** | Two transactions each waiting for a lock the other holds. InnoDB aborts one (error 1213). | Phase 4 |
+| **Jitter** | A random delay added to retries, so competing clients don't retry in lockstep | Phase 4 |
+| **Prepared statement** | SQL sent and parsed once, with values sent separately (`execute()`). Immune to injection. | Phase 4 |
+| **Placeholder (`?`)** | Marks where a value goes in SQL. The value is never treated as SQL code. | Phase 4 |
+| **`Queryable`** | Our type for "the pool or one connection", so repository functions work in and out of transactions | Phase 4 |
+| **Error mapping** | Translating low-level errors (MySQL codes) into API errors (409, 400, 503) | Phase 4 |
+| **503 Service Unavailable** | A dependency is down or overloaded. Not a bug; retry later. | Phase 4 |
+| **Integration test** | A test that runs our code against real external systems (here, MySQL) | Phase 4 |
+| **Mutation testing** | Deliberately breaking code to check that the tests catch it | Phase 4 |

@@ -78,6 +78,13 @@ export class TooManyRequestsError extends AppError {
   }
 }
 
+/** 503: a dependency (the database) is down or overloaded. Not a bug; retrying later may work. */
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'Service temporarily unavailable', options: AppErrorOptions = {}) {
+    super(503, options.code ?? 'SERVICE_UNAVAILABLE', message, options);
+  }
+}
+
 /** 500: a bug. The message is deliberately generic: never leak internals. */
 export class InternalServerError extends AppError {
   constructor(options: AppErrorOptions = {}) {

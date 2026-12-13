@@ -507,27 +507,36 @@ Why not run migrations when the server starts, like the old API? Two reasons:
 
   - On each new connection, set the session to UTC, so `CURRENT_TIMESTAMP` and `NOW()` are UTC too. **Gotcha (found in Phase 3):** on a *promise* pool, the `'connection'` event passes a *callback-style* connection, even though the TypeScript types say otherwise. So `pool.ts` builds the pool with the core API, listens there, then calls `.promise()`.
   - Export a `verifyDatabaseConnection()` function that runs `SELECT 1`. Call it in `server.ts` **before** `listen`: if the database is unreachable at startup, fail fast with a clear log message. *(Done in Phase 3 as `pingDatabase()` plus `waitForDatabase()` in `server.ts`.)*
-- [ ] **`db/transaction.ts`**: `withTransaction<T>(fn: (conn) => Promise<T>): Promise<T>`.
+- [x] **`db/transaction.ts`**: `withTransaction<T>(fn: (conn) => Promise<T>): Promise<T>`.
   - Get a connection, `beginTransaction`, run `fn`, then `commit`.
   - On any error, `rollback` and re-throw.
   - **Always** `release()` the connection in `finally`. A leaked connection eventually freezes the whole app once the pool is empty.
-- [ ] **A shared type for "something you can run SQL on"**: a `Queryable` type covering both the pool and a single connection. Every repository function takes it as its first argument, so the same function works inside and outside a transaction.
-- [ ] **`db/errors.ts`**: map MySQL error codes to your errors.
+- [x] **A shared type for "something you can run SQL on"** (`Queryable` in `db/transaction.ts`): a `Queryable` type covering both the pool and a single connection. Every repository function takes it as its first argument, so the same function works inside and outside a transaction.
+- [x] **`db/errors.ts`**: map MySQL error codes to your errors.
   - `ER_DUP_ENTRY` (1062) → `ConflictError`
   - `ER_NO_REFERENCED_ROW_2` (1452) → `ValidationError`
   - `ER_CHECK_CONSTRAINT_VIOLATED` (3819) → `ValidationError`
   - `ER_LOCK_DEADLOCK` (1213) is **retryable**. `withTransaction` should retry it up to 3 times.
-- [ ] **Rules for all SQL from now on:**
+- [x] **Rules for all SQL from now on** (adopted; Phase 5 applies them in the repositories):
   - Always use placeholders (`?` or `:name`). **Never build SQL with string concatenation or template literals containing user input.**
   - Select explicit columns, never `SELECT *`.
   - Type the results with `RowDataPacket` / `ResultSetHeader` from mysql2, then convert rows to API objects in `campaign.mapper.ts` (`snake_case` to `camelCase`, `Date` to an ISO string).
   - mysql2 returns `JSON` columns already parsed into objects.
 
+- [x] Extras built in Phase 4:
+  - `ServiceUnavailableError` (503)
+  - More mappings: `ER_ROW_IS_REFERENCED_2` → 409, too-long or invalid data → 400 `INVALID_DATA`, unreachable database or full pool queue → 503 `DATABASE_UNAVAILABLE`, deadlock or lock-wait timeout → 503 `DATABASE_BUSY`
+  - `duplicateKeyName()` to tell which unique key was hit (Phase 6 uses it for "already has a draft")
+  - A rollback failure destroys the connection instead of returning it to the pool
+  - Jittered retry delays
+  - 20 integration tests against real MySQL: commit, rollback, leak, a real deadlock plus retry, every mapping, UTC and collation per connection, millisecond `Date` round-trips, JSON parsing, and a SQL injection demo
+- [x] Checked: `LIMIT ?` with `execute()` works in mysql2 3.26 + MySQL 9.3 (older combinations rejected numeric LIMIT parameters).
+
 **Done when**
 
-- [ ] `/health/ready` returns 200, and returns 503 after `brew services stop mysql`. Start MySQL again afterwards.
-- [ ] A tiny test transaction that throws leaves no row in the database (rollback works).
-- [ ] You can explain why `release()` must be in `finally`.
+- [x] `/health/ready` returns 200, and returns 503 when the database is unusable. (Tested by locking the `nordcart_app` account and killing its connections instead of stopping MySQL, so the old app kept running. Liveness stayed 200, and readiness recovered to 200 after unlocking, without a restart.)
+- [x] A tiny test transaction that throws leaves no row in the database (rollback works). Automated in `tests/db.integration.test.ts`.
+- [ ] You can explain why `release()` must be in `finally`. (Your job: `docs/learning/phase-4-database-layer.md`.)
 
 ---
 
