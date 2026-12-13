@@ -14,6 +14,7 @@
  */
 import type { ErrorRequestHandler } from 'express';
 import { ZodError, type ZodIssue } from 'zod';
+import { mapDatabaseError } from '../db/errors.js';
 import { AppError, InternalServerError, ValidationError } from '../lib/errors.js';
 
 export interface ValidationIssue {
@@ -41,6 +42,10 @@ function toAppError(error: unknown): AppError {
   if (error instanceof ZodError) {
     return new ValidationError('Invalid request', { details: formatZodIssues(error.issues) });
   }
+
+  // MySQL rejected a write (duplicate, foreign key, CHECK...) or is unreachable.
+  const databaseError = mapDatabaseError(error);
+  if (databaseError) return databaseError;
 
   if (isBodyParserError(error)) {
     if (error.type === 'entity.parse.failed') {

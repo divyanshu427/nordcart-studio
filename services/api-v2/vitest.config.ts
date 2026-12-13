@@ -15,6 +15,9 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     setupFiles: ['tests/setup.ts'],
+    // Integration tests share ONE test database and empty its tables before each
+    // test, so test files must not run at the same time.
+    fileParallelism: false,
     env: {
       ...fileEnv,
       NODE_ENV: 'test',
