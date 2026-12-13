@@ -375,14 +375,15 @@ What these constraints do (verified):
 
 Real teams often use a tool for this (Knex, dbmate, Flyway). Write your own once, so you understand what those tools do.
 
-- [ ] Files live in `migrations/` as `NNN_description.sql` and are applied in filename order.
-- [ ] A `schema_migrations` table records `(filename PRIMARY KEY, checksum, applied_at)`. Create it if it's missing.
-- [ ] Skip files that are already applied. **Refuse to run** if an applied file's checksum has changed. The rule is: never edit an applied migration; write a new one instead. Use `node:crypto` for a SHA-256 checksum.
-- [ ] Connect as `MIGRATOR_USER`, not the app user.
-- [ ] Only the migrator connection may use `multipleStatements: true`. **Never** turn it on for the app pool: it makes SQL injection far more dangerous.
-- [ ] Print each applied migration, and exit with code 1 on failure.
-- [ ] Add scripts `migrate` (dev) and `migrate:test` (uses `.env.test`).
-- [ ] Add a `db:reset` script for dev that drops all tables and re-migrates. It must refuse to run when `NODE_ENV=production`.
+- [x] Files live in `migrations/` as `NNN_description.sql` and are applied in filename order.
+- [x] A `schema_migrations` table records `(filename PRIMARY KEY, checksum, applied_at)`. Create it if it's missing.
+- [x] Skip files that are already applied. **Refuse to run** if an applied file's checksum has changed. The rule is: never edit an applied migration; write a new one instead. Use `node:crypto` for a SHA-256 checksum.
+- [x] Connect as `MIGRATOR_USER`, not the app user.
+- [x] Only the migrator connection may use `multipleStatements: true`. **Never** turn it on for the app pool: it makes SQL injection far more dangerous.
+- [x] Print each applied migration, and exit with code 1 on failure.
+- [x] Add scripts `migrate` (dev) and `migrate:test` (uses `.env.test`).
+- [x] Add a `db:reset` script for dev that drops all tables and re-migrates. It must refuse to run when `NODE_ENV=production`. (Also refuses any database whose name doesn't end in `_dev` or `_test`.)
+- [x] Extras built: `migrate:status`; a MySQL named lock (`GET_LOCK`) so two runs can't migrate at once; refusal when an applied file is deleted, when a new file is numbered before an applied one, and on duplicate or badly named files.
 
 Important MySQL fact: **DDL statements (`CREATE`, `ALTER`, `DROP`) commit automatically and can't be rolled back.** A failed migration halfway through a file can leave your schema half-changed. That's why each file above creates only one table.
 
@@ -393,16 +394,16 @@ Why not run migrations when the server starts, like the old API? Two reasons:
 
 ### Seed script (`scripts/seed.ts`)
 
-- [ ] Insert one campaign with a published version that contains a hero, a coupon and a product grid block. Its `config_json` must pass `campaignConfigSchema` from `@nordcart/shared`, so validate it before inserting.
-- [ ] Insert one campaign that has only a draft.
-- [ ] Make the script safe to run twice: skip if the seed data already exists.
+- [x] Insert one campaign with a published version that contains a hero, a coupon and a product grid block. Its `config_json` must pass `campaignConfigSchema` from `@nordcart/shared`, so validate it before inserting.
+- [x] Insert one campaign that has only a draft.
+- [x] Make the script safe to run twice: skip if the seed data already exists.
 
 **Done when**
 
-- [ ] `npm run migrate` on an empty database creates all four tables (including `schema_migrations`).
-- [ ] Running it again prints "nothing to migrate".
-- [ ] Manual SQL tests in the `mysql` CLI show each constraint rejecting bad data.
-- [ ] You can explain every index and every constraint out loud.
+- [x] `npm run migrate` on an empty database creates all four tables (including `schema_migrations`).
+- [x] Running it again prints "nothing to migrate".
+- [x] Manual SQL tests in the `mysql` CLI show each constraint rejecting bad data.
+- [ ] You can explain every index and every constraint out loud. (your job: use `docs/learning/phase-2-schema-migrations.md`)
 
 ---
 
@@ -420,7 +421,7 @@ Why not run migrations when the server starts, like the old API? Two reasons:
 
 **Tasks**
 
-- [ ] **`config/env.ts`**: parse `process.env` with a zod schema. Coerce numbers, split `CORS_ORIGINS` into an array, and make `NODE_ENV` an enum. If anything is invalid, print which keys are wrong and `process.exit(1)`. Export a frozen, typed `env` object.
+- [x] *(Built early, in Phase 2, because the migration script needed it.)* **`config/env.ts`**: parse `process.env` with a zod schema. Coerce numbers, split `CORS_ORIGINS` into an array, and make `NODE_ENV` an enum. If anything is invalid, print which keys are wrong and `process.exit(1)`. Export a frozen, typed `env` object.
   - Rule: **no other file reads `process.env`.**
 - [ ] **`lib/logger.ts`**: a pino logger. Use `pino-pretty` only in development; production logs stay as JSON. Redact `req.headers.authorization`, `req.headers.cookie` and any `password` field.
 - [ ] **`lib/errors.ts`**: an `AppError` class with `statusCode`, a `code` (for example `'CAMPAIGN_NOT_FOUND'`) and optional `details`. Add subclasses: `NotFoundError` (404), `ValidationError` (400), `ConflictError` (409), `UnauthorizedError` (401), `ForbiddenError` (403).
@@ -456,7 +457,7 @@ Why not run migrations when the server starts, like the old API? Two reasons:
 - [ ] `npm run dev:api2` starts on port 4001 and logs JSON (pretty in dev).
 - [ ] Every log line for a request has the same request id.
 - [ ] `curl -i localhost:4001/nope` returns a 404 JSON response with an `x-request-id` header.
-- [ ] Removing `DB_PASSWORD` from `.env` makes startup fail with a clear message.
+- [x] Removing `DB_PASSWORD` from `.env` makes startup fail with a clear message. (Verified in Phase 2 with the migration script.)
 - [ ] Ctrl+C prints "shutting down" and exits cleanly.
 
 ---
@@ -487,7 +488,7 @@ Why not run migrations when the server starts, like the old API? Two reasons:
   | `enableKeepAlive`, `keepAliveInitialDelay` | `true`, `10000` | Detect connections the network silently dropped |
   | `connectTimeout` | `10000` | Don't hang forever if MySQL is down |
   | `timezone` | `'Z'` | mysql2 converts JS `Date` values as UTC |
-  | `charset` | `'utf8mb4'` | Matches the database |
+  | `charset` | `'UTF8MB4_0900_AI_CI'` | Matches the tables' collation. **Not** `'utf8mb4'`: mysql2 maps that to the older `utf8mb4_general_ci`. Already set in `src/db/connection.ts`; reuse `baseConnectionOptions()`. |
   | `namedPlaceholders` | `true` | Lets you write `WHERE id = :id` (optional, but readable) |
   | `multipleStatements` | `false` (the default) | **Must stay false** for the app pool |
   | `ssl` | `env.DB_SSL ? { rejectUnauthorized: true } : undefined` | Encrypts traffic to a remote database in production. Never set `rejectUnauthorized: false`: that turns off the check that you're talking to the real server. |
