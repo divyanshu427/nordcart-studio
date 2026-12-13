@@ -10,6 +10,7 @@
     "dev": "concurrently -n api,admin,store -c green,yellow,magenta \"npm run dev:api\" \"npm run dev:admin\" \"npm run dev:storefront\"",
     "dev:db": "docker compose up -d",
     "dev:api": "npm -w services/api run dev",
+    "dev:api2": "npm -w services/api-v2 run dev",
     "dev:admin": "npm -w apps/admin run dev",
     "dev:storefront": "npm -w apps/storefront run dev"
   },
