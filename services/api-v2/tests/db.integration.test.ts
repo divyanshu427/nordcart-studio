@@ -225,6 +225,22 @@ describe('mapDatabaseError with real MySQL errors', () => {
   });
 });
 
+describe('readiness with the REAL database ping (no fakes)', () => {
+  it('/health/ready runs a real query: 200 with a live pool, 503 with a closed one', async () => {
+    const { createApp } = await import('../src/app.js');
+    const { createPool } = await import('../src/db/pool.js');
+
+    const live = await request(createApp({ pool })).get('/health/ready');
+    expect(live.status).toBe(200);
+    expect(live.body).toEqual({ status: 'ready', checks: { database: 'ok' } });
+
+    const closed = createPool();
+    await closed.end();
+    const down = await request(createApp({ pool: closed })).get('/health/ready');
+    expect(down.status).toBe(503);
+  });
+});
+
 describe('connection settings', () => {
   it('every pooled connection uses UTC and the right collation', async () => {
     // Hold 3 connections at once so we really check 3 different ones.

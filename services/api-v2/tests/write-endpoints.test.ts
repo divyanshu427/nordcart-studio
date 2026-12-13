@@ -8,6 +8,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import * as repository from '../src/modules/campaigns/campaign.repository.js';
 import { clearTables, countRows, createCampaign, insertVersion, openTestDatabase } from './helpers/db.js';
 
 let pool: Pool;
@@ -267,6 +268,25 @@ describe('POST /admin/campaigns/:campaignId/publish', () => {
     ]);
     expect(versions.body[1].configJson).toEqual(heroConfig('First')); // history preserved
     expect((await request(app()).get('/storefront/campaigns/active')).body.configJson).toEqual(heroConfig('Second'));
+  });
+});
+
+describe('published rows are immutable (repository guard)', () => {
+  it('updateDraft / publishDraft given a PUBLISHED row\'s id change nothing and throw', async () => {
+    // No endpoint can do this (they look the draft up first). This simulates a
+    // future bug passing the wrong id: the SQL guard + affectedRows check must stop it.
+    const c = await createCampaign(pool);
+    await insertVersion(pool, c.id, { version: 1, status: 'published', config: heroConfig('Original') });
+    const [before] = await versionRows(c.publicId);
+
+    await expect(
+      repository.updateDraft(pool, before?.id, { config: heroConfig('HACKED'), startsAt: null, endsAt: null }),
+    ).rejects.toThrow('updateDraft: expected to change 1 row, changed 0');
+    await expect(repository.publishDraft(pool, before?.id)).rejects.toThrow(
+      'publishDraft: expected to change 1 row, changed 0',
+    );
+
+    expect((await versionRows(c.publicId))[0]).toEqual(before); // byte-for-byte unchanged
   });
 });
 

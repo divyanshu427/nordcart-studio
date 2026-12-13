@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs automatically before every `git commit` (enabled by `npm install`,
+# which sets git's core.hooksPath to this folder).
+#
+# Blocks the commit if the code doesn't typecheck or a test fails.
+# Needs MySQL running (the tests use the nordcart_test database).
+# Emergency only: `git commit --no-verify` skips it.
+set -e
+
+echo "[pre-commit] typecheck (API + admin + storefront)..."
+npm run --silent typecheck
+
+echo "[pre-commit] tests..."
+npm test --silent > /tmp/nordcart-pre-commit-tests.log 2>&1 || {
+  cat /tmp/nordcart-pre-commit-tests.log
+  echo "[pre-commit] tests FAILED: commit blocked. (Is MySQL running?)"
+  exit 1
+}
+grep -E "Tests +[0-9]+ passed" /tmp/nordcart-pre-commit-tests.log | sed 's/^ */[pre-commit] /'

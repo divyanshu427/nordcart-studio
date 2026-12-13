@@ -64,10 +64,14 @@ Full stack: React + Vite front ends, a Node.js/Express 5 API, and MySQL 8+.
 | `npm run dev` | Starts the API, admin and storefront together (Ctrl+C stops all three) |
 | `npm run smoke` | With `dev` running: replays the admin's create → save → publish → delete flow and checks the storefront |
 | `npm test` | API test suite against the real `nordcart_test` database |
+| `npm run test:coverage` | Tests plus a coverage report (`services/api-v2/coverage/index.html`); fails below the thresholds |
+| `npm run check` | Typecheck + tests: the same thing the pre-commit hook runs |
 | `npm run typecheck` | Type-checks the API and both front ends |
 | `npm run db:migrate` | Applies new migrations (`services/api-v2/migrations/*.sql`) |
 | `npm run db:seed` | Inserts sample campaigns (safe to run twice) |
 | `npm run db:reset` | Drops every table in the **dev** database, then re-runs migrations (refuses on anything not named `*_dev`/`*_test`) |
+
+**Pre-commit hook:** `npm install` enables `.githooks/pre-commit`, which blocks a commit if the typecheck or any test fails (MySQL must be running). Emergency only: `git commit --no-verify`.
 
 ## API
 

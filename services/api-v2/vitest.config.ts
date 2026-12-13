@@ -24,5 +24,19 @@ export default defineConfig({
       // Quiet test output. Run with TEST_LOG_LEVEL=debug to see the app's logs.
       LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
     },
+
+    // `npm run test:coverage`: which lines of src/ did the tests actually run?
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      // server.ts is process wiring (signals, listen, exit). Its logic was moved
+      // out to testable modules (waitForDatabase, createApp); what's left is
+      // checked by the smoke test and the shutdown experiments, not unit tests.
+      exclude: ['src/server.ts'],
+      reporter: ['text-summary', 'html'], // html report: coverage/index.html
+      // The build FAILS if coverage drops below these. Set just under today's
+      // numbers: raise them as tests improve, never lower them to "get green".
+      thresholds: { statements: 94, branches: 85, functions: 95, lines: 95 },
+    },
   },
 });

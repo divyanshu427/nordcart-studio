@@ -7,6 +7,7 @@
     "packages/*"
   ],
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "dev": "concurrently -n api,admin,store -c green,yellow,magenta \"npm run dev:api\" \"npm run dev:admin\" \"npm run dev:storefront\"",
     "dev:api": "npm -w services/api-v2 run dev",
     "dev:admin": "npm -w apps/admin run dev",
@@ -16,7 +17,9 @@
     "db:reset": "npm -w services/api-v2 run db:reset",
     "test": "npm -w services/api-v2 test",
     "typecheck": "npm -w services/api-v2 run typecheck && npm -w apps/admin exec -- tsc -b --noEmit && npm -w apps/storefront exec -- tsc -b --noEmit",
-    "smoke": "npm -w services/api-v2 run smoke"
+    "smoke": "npm -w services/api-v2 run smoke",
+    "test:coverage": "npm -w services/api-v2 run test:coverage",
+    "check": "npm run typecheck && npm test"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

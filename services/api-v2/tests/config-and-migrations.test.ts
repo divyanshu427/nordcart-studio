@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../src/config/env.js';
-import { checksumOf, planMigrations, type MigrationFile } from '../src/db/migrations.js';
+import { assertResettable, checksumOf, planMigrations, type MigrationFile } from '../src/db/migrations.js';
 
 describe('parseEnv', () => {
   const valid = {
@@ -76,5 +76,22 @@ describe('planMigrations', () => {
 
   it('gives the same checksum for Windows and Unix line endings', () => {
     expect(checksumOf('a\r\nb\r\n')).toBe(checksumOf('a\nb\n'));
+  });
+});
+
+describe('assertResettable (the guard in front of db:reset, which DROPS every table)', () => {
+  it.each(['nordcart_dev', 'nordcart_test', 'shop_dev'])('allows %s outside production', (DB_NAME) => {
+    expect(() => assertResettable({ NODE_ENV: 'development', DB_NAME })).not.toThrow();
+  });
+
+  it.each(['nordcart', 'nordcart_prod', 'nordcart_dev_backup', 'dev', 'nordcart_DEV'])(
+    'refuses %s: only names ENDING in _dev or _test',
+    (DB_NAME) => {
+      expect(() => assertResettable({ NODE_ENV: 'development', DB_NAME })).toThrow(/Refusing to reset/);
+    },
+  );
+
+  it('refuses ANY database when NODE_ENV is production, even one named _dev', () => {
+    expect(() => assertResettable({ NODE_ENV: 'production', DB_NAME: 'nordcart_dev' })).toThrow(/production/);
   });
 });

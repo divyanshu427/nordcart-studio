@@ -690,10 +690,10 @@ Any other request touching the **same** campaign now waits until you commit. Req
 
 **Tasks**
 
-- [ ] Run tests against **`nordcart_test`** using `.env.test`. Add a guard in `tests/setup.ts` that **throws if `DB_NAME` doesn't end in `_test`**. That protects your dev data.
-- [ ] Before the test run, migrate the test database. Before each test, clear the tables with `DELETE`, children first: `campaign_versions`, then `campaigns`, then `users`. The app user can't `TRUNCATE`.
-- [ ] Use `createApp()` with supertest. No real port needed.
-- [ ] Write tests for:
+- [x] Run tests against **`nordcart_test`** using `.env.test`. Add a guard in `tests/setup.ts` that **throws if `DB_NAME` doesn't end in `_test`**. That protects your dev data.
+- [x] Before the test run, migrate the test database. Before each test, clear the tables with `DELETE`, children first: `campaign_versions`, then `campaigns`, then `users`. The app user can't `TRUNCATE`.
+- [x] Use `createApp()` with supertest. No real port needed.
+- [x] Write tests for:
   - Every endpoint's happy path, checked against the contract shapes
   - Validation: invalid UUID → 400, invalid `configJson` → 400 with `details`, malformed JSON body → 400
   - 404s: unknown campaign, deleted campaign, no active storefront campaign
@@ -702,12 +702,28 @@ Any other request touching the **same** campaign now waits until you commit. Req
   - **Concurrency:** fire 10 parallel `POST /draft` requests at a new campaign with `Promise.all`. Expect no 500s and exactly one draft row in the database.
   - **Concurrency:** fire 2 parallel publishes. Expect one 200 and one 409, and exactly one new published row.
   - Error responses never contain SQL text or stack traces.
-- [ ] Add a `test` script, and run `typecheck` + `test` before every commit.
+- [x] Add a `test` script, and run `typecheck` + `test` before every commit.
+
+- [x] Results and extras from Phase 8:
+  - Most of this list was already built alongside Phases 3–6, so this phase **measured** what was missing. It added `@vitest/coverage-v8` and `npm run test:coverage`. Line coverage of `src/` went from **76% → 96%**, branches **74% → 86.5%**.
+  - **Thresholds** (statements 94, branches 85, functions 95, lines 95) fail the run if coverage drops. `src/server.ts` is excluded with a written reason: its logic moved into testable modules.
+  - Gaps closed:
+    - **Error contract** (`tests/error-contract.test.ts`): a *real* `ER_NO_SUCH_TABLE` error carrying SQL text, pushed through 6 real endpoints → clean 500s. Every error type (400/404/409/413/415/500/503) has the same shape, leaks no SQL, table names, `ER_` codes or stack traces, and its `requestId` matches the header.
+    - **Migrations from an empty database**, and two migrators racing (the lock makes each file run once).
+    - **`db:reset` guard** (`assertResettable`).
+    - **Startup retry** (`waitForDatabase`, extracted from `server.ts`, tested with a fake clock).
+    - **Rollback failure** destroys the connection (fake connection).
+    - **Repository immutability guard** called directly with a published row's id.
+    - **Real database ping** in `/health/ready`.
+  - **136 tests in 10 files** (from 92).
+  - Seven planted bugs, including the plan's "remove `FOR UPDATE`", were each caught. One of them (a closed pool returning 500 instead of 503) was caught **only** by a new test.
+  - **Pre-commit hook** (`.githooks/pre-commit`, enabled by `npm install` via `prepare`) runs typecheck + tests. It was proven to block a commit containing a type error. There's also `npm run check`.
+  - Surprise: Express's JSON parser accepts `charset=utf-7` (any `utf-*`); `iso-8859-1` gets 415.
 
 **Done when**
 
-- [ ] `npm -w services/api-v2 test` is green.
-- [ ] Temporarily removing the `FOR UPDATE` line makes a concurrency test fail. Put it back afterwards. That shows your tests catch real bugs.
+- [x] `npm -w services/api-v2 test` is green.
+- [x] Temporarily removing the `FOR UPDATE` line makes a concurrency test fail. Put it back afterwards. That shows your tests catch real bugs.
 
 ---
 

@@ -19,3 +19,6 @@ npm-debug.log*
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Test coverage reports (npm run test:coverage)
+coverage/

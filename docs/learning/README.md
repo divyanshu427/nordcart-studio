@@ -25,7 +25,7 @@ For each phase:
 | 5 | [Read endpoints: layers, API contract, query performance](phase-5-read-endpoints.md) | Done |
 | 6 | [Write endpoints: transactions, locking, concurrency](phase-6-write-endpoints.md) | Done |
 | 7 | [Connecting the front ends: proxy, env vars, smoke test, root password](phase-7-connect-frontends.md) | Done |
-| 8 | Automated tests | Not started |
+| 8 | [Automated tests: coverage, error contract, test design](phase-8-automated-tests.md) | Done |
 | 9 | Authentication and authorization | Not started |
 | 10 | Production build and deployment | Not started |
 
@@ -160,3 +160,13 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **Smoke test** | A fast, broad, shallow check that the main path works on the real running system | Phase 7 |
 | **Baseline** | The state before a change (typecheck/test results), so you know which problems were already there | Phase 7 |
 | **`umask`** | Default permissions for new files; `umask 077` makes them readable only by you | Phase 7 |
+| **Unit test** | Tests one piece of logic in isolation, with fakes for its dependencies (no database, no network) | Phase 8 |
+| **Integration test** | Tests pieces working together with real dependencies (here: Express + real MySQL) | Phase 8 |
+| **Test pyramid** | Many fast unit tests, fewer integration tests, a few end-to-end/smoke tests | Phase 8 |
+| **Test double / fake** | A stand-in for a real dependency (a fake pool, a fake sleep) so a test controls it | Phase 8 |
+| **Test isolation** | Each test sets up its own data and doesn't depend on other tests or their order | Phase 8 |
+| **Code coverage** | Which lines/branches the tests executed. Shows untested code, but not whether tests check the right things | Phase 8 |
+| **Branch coverage** | Whether each side of every `if`/`??`/`?:` was executed | Phase 8 |
+| **Coverage threshold** | A minimum coverage that makes the test run fail if it drops | Phase 8 |
+| **Mutation testing** | Planting small bugs to check that some test fails; measures test *quality* | Phase 8 |
+| **Git hook** | A script git runs at a moment like pre-commit; can block the action | Phase 8 |

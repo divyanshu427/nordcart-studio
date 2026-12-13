@@ -261,11 +261,11 @@ export async function dropAllTables(options: { log?: Log } = {}): Promise<string
 }
 
 /** Two independent safety checks before anything destructive. */
-export function assertResettable(): void {
-  if (env.NODE_ENV === 'production') {
+export function assertResettable(settings: Pick<typeof env, 'NODE_ENV' | 'DB_NAME'> = env): void {
+  if (settings.NODE_ENV === 'production') {
     throw new Error('Refusing to reset: NODE_ENV is "production".');
   }
-  if (!/_(dev|test)$/.test(env.DB_NAME)) {
-    throw new Error(`Refusing to reset "${env.DB_NAME}": only databases ending in _dev or _test.`);
+  if (!/_(dev|test)$/.test(settings.DB_NAME)) {
+    throw new Error(`Refusing to reset "${settings.DB_NAME}": only databases ending in _dev or _test.`);
   }
 }
