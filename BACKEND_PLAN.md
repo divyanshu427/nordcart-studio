@@ -423,9 +423,9 @@ Why not run migrations when the server starts, like the old API? Two reasons:
 
 - [x] *(Built early, in Phase 2, because the migration script needed it.)* **`config/env.ts`**: parse `process.env` with a zod schema. Coerce numbers, split `CORS_ORIGINS` into an array, and make `NODE_ENV` an enum. If anything is invalid, print which keys are wrong and `process.exit(1)`. Export a frozen, typed `env` object.
   - Rule: **no other file reads `process.env`.**
-- [ ] **`lib/logger.ts`**: a pino logger. Use `pino-pretty` only in development; production logs stay as JSON. Redact `req.headers.authorization`, `req.headers.cookie` and any `password` field.
-- [ ] **`lib/errors.ts`**: an `AppError` class with `statusCode`, a `code` (for example `'CAMPAIGN_NOT_FOUND'`) and optional `details`. Add subclasses: `NotFoundError` (404), `ValidationError` (400), `ConflictError` (409), `UnauthorizedError` (401), `ForbiddenError` (403).
-- [ ] **`app.ts`**: export `createApp()`, which builds the app **without** calling `listen`. This lets tests use it with supertest. Register middleware in this order:
+- [x] **`lib/logger.ts`**: a pino logger. Use `pino-pretty` only in development; production logs stay as JSON. Redact `req.headers.authorization`, `req.headers.cookie` and any `password` field.
+- [x] **`lib/errors.ts`**: an `AppError` class with `statusCode`, a `code` (for example `'CAMPAIGN_NOT_FOUND'`) and optional `details`. Add subclasses: `NotFoundError` (404), `ValidationError` (400), `ConflictError` (409), `UnauthorizedError` (401), `ForbiddenError` (403).
+- [x] **`app.ts`**: export `createApp()`, which builds the app **without** calling `listen`. This lets tests use it with supertest. Register middleware in this order:
   1. `pino-http` request logger, with `genReqId` using the incoming `x-request-id` header or `crypto.randomUUID()`. Also set the `x-request-id` response header.
   2. `helmet()`: security headers.
   3. `cors({ origin: env.CORS_ORIGINS })`
@@ -434,31 +434,43 @@ Why not run migrations when the server starts, like the old API? Two reasons:
   6. Routers.
   7. The `notFound` handler: 404 as `{ error: 'Route not found' }`.
   8. The `errorHandler`.
-- [ ] **`middleware/errorHandler.ts`**:
+- [x] **`middleware/errorHandler.ts`**:
   - `AppError` becomes its own status code and `{ error, code, details?, requestId }`.
   - A `ZodError` becomes 400.
   - A JSON body parse error (`err.type === 'entity.parse.failed'`) becomes 400.
   - Anything else gets logged with its stack and becomes 500 with `{ error: 'Internal server error', requestId }`.
   - **Never send a stack trace or SQL error text to the client.**
-- [ ] **`middleware/validate.ts`**: `validate({ body?, params?, query? })` takes zod schemas, parses the request, and puts the parsed values in `res.locals.validated`.
+- [x] **`middleware/validate.ts`**: `validate({ body?, params?, query? })` takes zod schemas, parses the request, and puts the parsed values in `res.locals.validated`.
   - Express 5 gotcha: `req.query` is read-only in Express 5, so don't assign to it.
-- [ ] **`server.ts`**:
+- [x] **`server.ts`**:
   - Create the app and call `listen(env.PORT)`.
   - On `SIGTERM` or `SIGINT`: log it, call `server.close()` (stop accepting new connections and let in-flight requests finish), then `pool.end()`, then exit 0.
   - Add a 10-second timeout that forces exit 1 if shutdown hangs.
   - Handle `unhandledRejection` and `uncaughtException`: log them at `fatal` level and exit. A process in an unknown state should restart, not limp on.
-- [ ] **Health routes**:
+- [x] **Health routes**:
   - `GET /health` returns `{ status: 'ok' }`. Keep it for compatibility.
   - `GET /health/live` returns 200 if the process is up.
   - `GET /health/ready` runs `SELECT 1`. It returns 200 if the database is reachable and 503 if not.
 
+- [x] Extras built in Phase 3:
+  - `TooManyRequestsError` (429) and rate limiting that answers in the standard error shape
+  - Request ids: an incoming `x-request-id` is reused only if it's safe, otherwise a new UUID
+  - Health check requests aren't logged (noise)
+  - `/health/ready` answers 503 while shutting down, and times out after 2 s
+  - HTTP timeouts: `headersTimeout` 15 s, `requestTimeout` 30 s
+  - Startup retries the database with backoff (1, 2, 4, 8 s) for temporary errors, but fails immediately on a wrong password or unknown database
+  - `TRUST_PROXY` setting
+  - 413 for bodies over 1 MB
+  - Test setup (`vitest.config.ts` reads `.env.test`; `tests/setup.ts` refuses any database not ending in `_test`) and 33 tests
+- [x] **Found and fixed: MySQL 9 login after a restart.** With `caching_sha2_password`, once the server's password cache is empty (after a restart or `FLUSH PRIVILEGES`), mysql2 rejected even the **correct** password (`PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`) on non-TLS connections. Fix: `allowPublicKeyRetrieval` only for loopback hosts, and the config **refuses** production with a remote database unless `DB_SSL=true`.
+
 **Done when**
 
-- [ ] `npm run dev:api2` starts on port 4001 and logs JSON (pretty in dev).
-- [ ] Every log line for a request has the same request id.
-- [ ] `curl -i localhost:4001/nope` returns a 404 JSON response with an `x-request-id` header.
+- [x] `npm run dev:api2` starts on port 4001 and logs JSON (pretty in dev).
+- [x] Every log line for a request has the same request id.
+- [x] `curl -i localhost:4001/nope` returns a 404 JSON response with an `x-request-id` header.
 - [x] Removing `DB_PASSWORD` from `.env` makes startup fail with a clear message. (Verified in Phase 2 with the migration script.)
-- [ ] Ctrl+C prints "shutting down" and exits cleanly.
+- [x] Ctrl+C prints "shutting down" and exits cleanly.
 
 ---
 
@@ -477,7 +489,7 @@ Why not run migrations when the server starts, like the old API? Two reasons:
 
 **Tasks**
 
-- [ ] **`db/pool.ts`**: create the pool with mysql2/promise, using values from `env`. The important options:
+- [x] *(Built early, in Phase 3: readiness checks and shutdown need it.)* **`db/pool.ts`**: create the pool with mysql2/promise, using values from `env`. The important options:
 
   | Option | Value | Why |
   |---|---|---|
@@ -493,8 +505,8 @@ Why not run migrations when the server starts, like the old API? Two reasons:
   | `multipleStatements` | `false` (the default) | **Must stay false** for the app pool |
   | `ssl` | `env.DB_SSL ? { rejectUnauthorized: true } : undefined` | Encrypts traffic to a remote database in production. Never set `rejectUnauthorized: false`: that turns off the check that you're talking to the real server. |
 
-  - On each new connection, set the session to UTC: `pool.on('connection', (conn) => conn.query("SET time_zone = '+00:00'"))`. Then `CURRENT_TIMESTAMP` and `NOW()` are UTC too.
-  - Export a `verifyDatabaseConnection()` function that runs `SELECT 1`. Call it in `server.ts` **before** `listen`: if the database is unreachable at startup, fail fast with a clear log message.
+  - On each new connection, set the session to UTC, so `CURRENT_TIMESTAMP` and `NOW()` are UTC too. **Gotcha (found in Phase 3):** on a *promise* pool, the `'connection'` event passes a *callback-style* connection, even though the TypeScript types say otherwise. So `pool.ts` builds the pool with the core API, listens there, then calls `.promise()`.
+  - Export a `verifyDatabaseConnection()` function that runs `SELECT 1`. Call it in `server.ts` **before** `listen`: if the database is unreachable at startup, fail fast with a clear log message. *(Done in Phase 3 as `pingDatabase()` plus `waitForDatabase()` in `server.ts`.)*
 - [ ] **`db/transaction.ts`**: `withTransaction<T>(fn: (conn) => Promise<T>): Promise<T>`.
   - Get a connection, `beginTransaction`, run `fn`, then `commit`.
   - On any error, `rollback` and re-throw.
