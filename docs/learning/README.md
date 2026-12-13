@@ -20,8 +20,8 @@ For each phase:
 | 0 | [Project setup: git, npm, workspaces, TypeScript](phase-0-setup.md) | Done |
 | 1 | [MySQL databases, users and privileges](phase-1-mysql-setup.md) | Done |
 | 2 | [Schema design and migrations](phase-2-schema-migrations.md) | Done |
-| 3 | Express skeleton: config, logging, errors, shutdown | Not started |
-| 4 | Database layer: pool, transactions | Not started |
+| 3 | [Express skeleton: logging, errors, health checks, shutdown](phase-3-express-skeleton.md) | Done |
+| 4 | Database layer: transactions, error mapping (the pool was built in Phase 3) | Not started |
 | 5 | Read endpoints | Not started |
 | 6 | Write endpoints and concurrency | Not started |
 | 7 | Connecting the front ends | Not started |
@@ -90,3 +90,24 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **Defense in depth** | Several independent layers of protection (Zod in the app + constraints in the database) | Phase 2 |
 | **Race condition** | A bug where the result depends on the timing of two simultaneous operations | Phase 2 |
 | **Transaction** | A group of statements that succeed or fail together (`COMMIT` / `ROLLBACK`) | Phase 2 |
+| **Middleware** | A function `(req, res, next)` that runs for each request, in registration order | Phase 3 |
+| **Error middleware** | Express middleware with 4 parameters `(err, req, res, next)` that handles errors | Phase 3 |
+| **Dependency injection** | Passing a component what it needs (e.g. a database ping) instead of it importing it, so tests can pass fakes | Phase 3 |
+| **Structured logging** | Logs as JSON objects with fields, not free text, so they can be searched | Phase 3 |
+| **Log level** | Severity of a log line: fatal, error, warn, info, debug, trace | Phase 3 |
+| **Request id / correlation id** | A unique id attached to one request's response and all its log lines | Phase 3 |
+| **Log injection** | Putting fake or garbage content into logs through user-controlled values | Phase 3 |
+| **Redaction** | Replacing sensitive fields (passwords, cookies) before logging | Phase 3 |
+| **CORS / same-origin policy** | Browser rules for which websites' JavaScript may read another site's responses. Not authentication. | Phase 3 |
+| **Security headers (helmet)** | Response headers that turn on browser protections (nosniff, HSTS, frame blocking) | Phase 3 |
+| **Rate limiting** | Capping how many requests a client may make per time window (HTTP 429 when exceeded) | Phase 3 |
+| **Slowloris** | An attack that ties up a server with many very slow connections. Prevented by timeouts. | Phase 3 |
+| **Liveness probe** | "Is the process alive?" If it fails, the platform restarts it. | Phase 3 |
+| **Readiness probe** | "Can it serve traffic now?" If it fails, the platform stops routing traffic to it. | Phase 3 |
+| **Connection pool** | A set of open database connections lent out per query, instead of connecting per request | Phase 3 |
+| **Exponential backoff** | Retrying with doubling waits (1 s, 2 s, 4 s...) | Phase 3 |
+| **SIGTERM / SIGINT** | Signals asking a process to stop: SIGTERM from platforms, SIGINT from Ctrl+C | Phase 3 |
+| **Graceful shutdown** | Stop taking new work, finish in-flight work, close resources, then exit | Phase 3 |
+| **Fake (test double)** | A stand-in for a real dependency in tests (e.g. a database ping that always fails) | Phase 3 |
+| **supertest** | A library that sends HTTP requests to an Express app in memory, for tests | Phase 3 |
+| **Threat model** | What attackers could realistically do in a given setup. The same option can be safe locally and unsafe across a network. | Phase 3 |

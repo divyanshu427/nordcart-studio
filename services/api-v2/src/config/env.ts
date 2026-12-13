@@ -26,12 +26,21 @@ const commaSeparatedUrls = z
   )
   .pipe(z.array(z.string().url('each origin must be a full URL, e.g. http://localhost:5173')));
 
-const envSchema = z.object({
+/** Addresses that never leave this machine. */
+export function isLoopbackHost(host: string): boolean {
+  return ['127.0.0.1', 'localhost', '::1'].includes(host);
+}
+
+const envSchema = z
+  .object({
   // --- App ---
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4001),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   CORS_ORIGINS: commaSeparatedUrls.default(''),
+  // How many proxies/load balancers sit in front of the app. 0 locally. Needed so
+  // req.ip is the real client (rate limiting!) and not the load balancer's address.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 
   // --- Database (the running app connects as DB_USER) ---
   DB_HOST: z.string().min(1),
@@ -46,7 +55,18 @@ const envSchema = z.object({
   // --- Migrations only. Optional here; scripts that need them call requireMigratorCredentials(). ---
   MIGRATOR_USER: z.string().min(1).optional(),
   MIGRATOR_PASSWORD: z.string().min(1).optional(),
-});
+})
+  // Rules that involve SEVERAL variables at once.
+  .superRefine((config, ctx) => {
+    // Passwords must never cross a real network unencrypted.
+    if (config.NODE_ENV === 'production' && !config.DB_SSL && !isLoopbackHost(config.DB_HOST)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DB_SSL'],
+        message: 'must be "true" in production when the database is on another host',
+      });
+    }
+  });
 
 export type Env = Readonly<z.infer<typeof envSchema>>;
 

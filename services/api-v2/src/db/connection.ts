@@ -4,7 +4,7 @@
  * Keeping them in one place means all connections behave identically.
  */
 import mysql, { type Connection, type ConnectionOptions } from 'mysql2/promise';
-import { env } from '../config/env.js';
+import { env, isLoopbackHost } from '../config/env.js';
 
 export interface DbCredentials {
   user: string;
@@ -26,6 +26,14 @@ export function baseConnectionOptions(credentials: DbCredentials): ConnectionOpt
     connectTimeout: 10_000,
     // Encrypt traffic to remote databases. Never use rejectUnauthorized: false.
     ssl: env.DB_SSL ? { rejectUnauthorized: true } : undefined,
+    // MySQL 8+/9 logins (caching_sha2_password): whenever the server's password
+    // cache is empty (e.g. after a MySQL RESTART), the client must encrypt the
+    // password with the server's RSA public key. Without TLS, fetching that key
+    // is blocked by default (a network attacker could swap in their own key), so
+    // the CORRECT password would be rejected with PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED.
+    // Allowed only on loopback, where there is no network path to attack.
+    // Remote databases use TLS instead (enforced in production by config/env.ts).
+    allowPublicKeyRetrieval: !env.DB_SSL && isLoopbackHost(env.DB_HOST),
   };
 }
 
