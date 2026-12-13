@@ -124,7 +124,7 @@ What each layer does:
 **Tasks**
 
 - [x] Put the project in git. This folder isn't a git repository yet. Run `git init`, add a `.gitignore` (`node_modules`, `dist`, `.env`, `.DS_Store`), and make a first commit of the existing project.
-- [ ] Push it to GitHub. Recruiters will look at your commit history.
+- [x] Push it to GitHub. Recruiters will look at your commit history. (Public repo: https://github.com/divyanshu427/nordcart-studio. Commits use the GitHub noreply email, so your personal email isn't exposed.)
 - [x] Create `services/api-v2` with `package.json` (name `@nordcart/api-v2`, `"type": "module"`, `"private": true`).
 - [x] Add a `tsconfig.json` that extends `../../tsconfig.base.json`. Keep `strict: true` and don't use `any`.
 - [x] Install the runtime dependencies: `express@5`, `mysql2`, `zod@^3.24` (**version 3, to match `@nordcart/shared`**; two zod copies break `instanceof ZodError`), `pino`, `pino-http`, `helmet`, `cors`, `express-rate-limit`.
@@ -142,7 +142,7 @@ Why these choices:
 **Done when**
 
 - [x] `npm -w services/api-v2 run typecheck` passes.
-- [ ] Your first commit is on GitHub.
+- [x] Your first commit is on GitHub.
 
 ---
 
