@@ -19,7 +19,7 @@ For each phase:
 |---|---|---|
 | 0 | [Project setup: git, npm, workspaces, TypeScript](phase-0-setup.md) | Done |
 | 1 | [MySQL databases, users and privileges](phase-1-mysql-setup.md) | Done |
-| 2 | Schema design and migrations | Not started |
+| 2 | [Schema design and migrations](phase-2-schema-migrations.md) | Done |
 | 3 | Express skeleton: config, logging, errors, shutdown | Not started |
 | 4 | Database layer: pool, transactions | Not started |
 | 5 | Read endpoints | Not started |
@@ -67,3 +67,26 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **TLS** | Encryption for network connections (the "S" in HTTPS). Needed when the database is on another machine. | Phase 1 |
 | **`caching_sha2_password`** | MySQL 8+'s default secure login method. The client library must support it (mysql2 does). | Phase 1 |
 | **Negative testing** | Testing that things which *should* fail really do fail | Phase 1 |
+| **Schema** | The structure of the database: tables, columns, keys, constraints. (MySQL also uses "schema" to mean a database.) | Phase 2 |
+| **Normalization** | Storing each fact once, in the table it belongs to, so data can't contradict itself | Phase 2 |
+| **Primary key** | A row's unique, never-NULL identity. In InnoDB, rows are stored in primary key order. | Phase 2 |
+| **Foreign key** | A column whose value must exist in another table. `ON DELETE` decides what happens when the parent is deleted. | Phase 2 |
+| **Unique key** | An index that also forbids duplicate values | Phase 2 |
+| **Index (B-tree)** | A sorted lookup structure that avoids reading every row | Phase 2 |
+| **Composite index** | An index over several columns, sorted by the first, then the second, ... | Phase 2 |
+| **Leftmost-prefix rule** | A composite index on (a, b) helps queries on `a` or `a+b`, but not `b` alone | Phase 2 |
+| **Full table scan** | Reading every row because no index fits (`type=ALL` in `EXPLAIN`) | Phase 2 |
+| **`EXPLAIN`** | Shows how MySQL will run a query, including which index it uses | Phase 2 |
+| **CHECK constraint** | A rule about values the database enforces (e.g. `ends_at > starts_at`) | Phase 2 |
+| **Generated column** | A column MySQL computes from other columns (e.g. `draft_guard`) | Phase 2 |
+| **Soft delete** | Marking a row deleted (`deleted_at`) instead of removing it | Phase 2 |
+| **Enumeration attack** | Guessing ids one by one (1, 2, 3...) to find data. Prevented by random public ids. | Phase 2 |
+| **Migration** | A numbered file describing one schema change, applied in order on every environment | Phase 2 |
+| **Checksum (SHA-256)** | A fingerprint of a file's contents. Any edit changes it. | Phase 2 |
+| **Named lock (`GET_LOCK`)** | A MySQL lock on a name, so only one connection runs a critical section at a time | Phase 2 |
+| **Idempotent** | Running it many times has the same effect as running it once | Phase 2 |
+| **Seed data** | Demo or sample rows inserted for development | Phase 2 |
+| **Fail fast** | Crash immediately with a clear error when something is wrong (e.g. bad config) instead of failing later | Phase 2 |
+| **Defense in depth** | Several independent layers of protection (Zod in the app + constraints in the database) | Phase 2 |
+| **Race condition** | A bug where the result depends on the timing of two simultaneous operations | Phase 2 |
+| **Transaction** | A group of statements that succeed or fail together (`COMMIT` / `ROLLBACK`) | Phase 2 |
