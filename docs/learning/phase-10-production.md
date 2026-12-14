@@ -80,6 +80,7 @@ If a migration fails, the API never starts against a half-migrated database.
 
 - **MySQL's healthcheck uses TCP (`-h 127.0.0.1`), on purpose.** On first start, the mysql image runs its init scripts with networking **off**. A socket-based ping would report "healthy" while users were still being created.
 - **`docker/mysql-init/01-users.sh`** runs once, on an empty volume. It creates the same two least-privilege users as Phase 1, for host `'%'` (any container on the network). It **rejects passwords containing anything but `[A-Za-z0-9_-]`** before building SQL, because the password goes inside a SQL string literal. Tested: `x'; DROP USER root; --` was refused.
+- **A sourced script shares the caller's shell.** The first CI run failed here: `01-users.sh` began with `set -euo pipefail`, and because the entrypoint *sources* it, `set -u` switched on in the entrypoint's own shell. Its helper read an unset `"$1"`, so the root password was never passed (`Access denied for user 'root' (using password: NO)`). MySQL then **restarted, saw an existing data directory, skipped initialisation, and reported healthy with no app users**. `migrate` failed with "Access denied", which is the start-up order doing its job. The fix: no `set` in a sourced script. It was verified by sourcing the real entrypoint with a fake `mysql` on `PATH`, before and after.
 - **`docker/init-env.sh`** generates the passwords (`/dev/urandom`, 48 hex characters), writes `.env` with `umask 077` (mode 600), never prints them, and refuses to overwrite an existing `.env`.
 - **`${APP_DB_PASSWORD:?run "sh docker/init-env.sh" first}`**: a missing variable stops Compose with that message, instead of starting MySQL with an empty password.
 - **Least privilege across containers.** Only `migrate` gets `MIGRATOR_PASSWORD`. The long-running API can't `ALTER` or `DROP`, even if it's compromised.
@@ -227,6 +228,10 @@ Three shell traps found while writing it, each one checked:
 | `! cmd` under `set -e` | **Never fails the step**: bash ignores negated commands for `-e` | an explicit `if ...; then exit 1; fi` |
 | Default `bash -e` has no `pipefail` | a failing `mysqldump \| gzip` passes; only the last command counts | `defaults: run: shell: bash` (= `-eo pipefail`) |
 | `... \| grep -q` **with** pipefail | grep exits at the first match, the writer gets SIGPIPE, **exit 141** even on success | capture the output first, then `grep -q <<<"$out"` |
+
+**What the first CI runs found** (this is why CI exists):
+1. Two CORS tests passed only because of the **local, git-ignored `.env.test`**. CI has none. The origins the tests assert are now pinned in `vitest.config.ts`. The fix was verified by hiding `.env.test` and running with only CI's variables.
+2. The `set -u` in a sourced init script (section 3).
 
 Other settings: `permissions: contents: read` (least privilege for the CI token); `concurrency` cancels outdated runs; `timeout-minutes` stops a hung job from burning hours.
 

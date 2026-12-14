@@ -25,6 +25,7 @@ docker compose logs -f api                     # JSON logs, one line per request
 - MySQL has **no published port**. Only containers on the compose network can reach it.
 - The API is published on **127.0.0.1:4001** only. Put a TLS-terminating reverse proxy (Caddy, nginx, a cloud load balancer) in front, and set `TRUST_PROXY=1` so rate limiting sees real client IPs.
 - `docker compose down` keeps the data volume. `down -v` **deletes the database**.
+- `docker/mysql-init/` runs **only on an empty volume**. If the first start fails partway (for example `migrate` says "Access denied" because the users were never created), a restart will *not* retry it. On a fresh install, run `docker compose down -v` and start again.
 
 ## Configuration
 

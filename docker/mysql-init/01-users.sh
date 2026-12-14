@@ -8,7 +8,10 @@
 # host '%' (any container on the compose network) instead of 'localhost':
 #   nordcart_migrator  DDL + DML : runs migrations, nothing else uses it
 #   nordcart_app       DML only  : the running API cannot CREATE/ALTER/DROP
-set -euo pipefail
+#
+# No `set -u` (or any `set`) here: a sourced script changes the ENTRYPOINT's
+# shell. `set -u` made the entrypoint crash on its own "$1" mid-initialisation
+# (first CI run); it already runs with `set -eo pipefail`, which is enough.
 
 # The passwords go inside SQL string literals. Allow only characters that need
 # no escaping; docker/init-env.sh generates hex passwords, which always qualify.
