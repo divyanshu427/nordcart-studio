@@ -31,9 +31,10 @@ export function baseConnectionOptions(credentials: DbCredentials): ConnectionOpt
     // password with the server's RSA public key. Without TLS, fetching that key
     // is blocked by default (a network attacker could swap in their own key), so
     // the CORRECT password would be rejected with PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED.
-    // Allowed only on loopback, where there is no network path to attack.
+    // Allowed only where there is no network path to attack: loopback, or a
+    // private network someone explicitly vouched for with DB_ALLOW_PLAINTEXT.
     // Remote databases use TLS instead (enforced in production by config/env.ts).
-    allowPublicKeyRetrieval: !env.DB_SSL && isLoopbackHost(env.DB_HOST),
+    allowPublicKeyRetrieval: !env.DB_SSL && (isLoopbackHost(env.DB_HOST) || env.DB_ALLOW_PLAINTEXT),
   };
 }
 

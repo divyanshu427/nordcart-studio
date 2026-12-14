@@ -42,6 +42,13 @@ export interface AppDependencies {
   clock?: () => Date;
 }
 
+/**
+ * Largest JSON body accepted. A very large real campaign (30 product grids x 12
+ * products, long URLs) is ~150 KB; validation work grows with the body, so the
+ * limit is a DoS control too (Phase 10 measured 1 MB of junk at ~320 MB heap).
+ */
+export const JSON_BODY_LIMIT_BYTES = 256 * 1024;
+
 export function createApp(deps: AppDependencies): Express {
   const app = express();
 
@@ -71,7 +78,7 @@ export function createApp(deps: AppDependencies): Express {
   app.use(cors({ origin: env.CORS_ORIGINS, maxAge: 600 }));
 
   // 4. Parse JSON bodies. The size limit stops someone sending a 500 MB body.
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: JSON_BODY_LIMIT_BYTES }));
   // Cookies → req.cookies (the session cookie). Unsigned: the token is random
   // and checked against the database, so a signature would add nothing.
   app.use(cookieParser());

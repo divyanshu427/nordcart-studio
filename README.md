@@ -79,8 +79,22 @@ Full stack: React + Vite front ends, a Node.js/Express 5 API, and MySQL 8+.
 | `npm run db:seed` | Inserts sample campaigns (safe to run twice) |
 | `npm run user:create -- --email … --role admin\|editor` | Creates a login (password asked for, stored as an argon2id hash) |
 | `npm run db:reset` | Drops every table in the **dev** database, then re-runs migrations (refuses on anything not named `*_dev`/`*_test`) |
+| `npm run build -w services/api-v2` | Production bundle in `services/api-v2/dist/` (plain JavaScript, `@nordcart/shared` included) |
+| `npm start -w services/api-v2` | Runs the bundle with plain `node` |
+| `npm run sessions:cleanup -w services/api-v2` | Deletes expired sessions in batches (run it on a schedule in production) |
 
 **Pre-commit hook:** `npm install` enables `.githooks/pre-commit`, which blocks a commit if the typecheck or any test fails (MySQL must be running). Emergency only: `git commit --no-verify`.
+
+**CI:** every push runs `.github/workflows/ci.yml`: tests on Node 22 and 24 against MySQL 8.4, then a Docker build of the whole stack with an end-to-end smoke test and a backup/restore drill.
+
+## Production (Docker)
+
+```bash
+sh docker/init-env.sh                  # once: .env with random passwords
+docker compose up -d --build --wait    # MySQL 8.4 → migrations → API on 127.0.0.1:4001
+```
+
+Configuration, upgrades, backups and restores: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
 ## API
 
@@ -89,7 +103,7 @@ Full stack: React + Vite front ends, a Node.js/Express 5 API, and MySQL 8+.
 | POST | `/auth/login` | `200 { email, role }` + `httpOnly` session cookie (`401` wrong email/password, `429` after 5 failures) |
 | POST | `/auth/logout` | `200`, session deleted on the server |
 | GET | `/auth/me` | `200 { email, role }` or `401` |
-| GET | `/admin/campaigns` | `200` live campaigns, newest first, with their latest version |
+| GET | `/admin/campaigns?limit=&after=` | `200` live campaigns, newest first, with their latest version. 50 per page (max 100); the next page's URL is in the `Link: <…>; rel="next"` header |
 | GET | `/admin/campaigns/:campaignId/versions` | `200` all versions, newest first |
 | POST | `/admin/campaigns` | `201` new campaign with an empty draft v1 |
 | POST | `/admin/campaigns/:campaignId/draft` | `200` draft updated / `201` new draft version created |
@@ -114,6 +128,11 @@ nordcart-studio/
   packages/
     shared/             Shared TypeScript types + Zod schemas (the API contract)
   docs/learning/        Study notes for every build phase
+  docs/DEPLOY.md        Production runbook: configuration, upgrades, backups, restore
+  docker/               MySQL init script (users + grants) and .env generator for compose
+  Dockerfile            Multi-stage production image for the API
+  compose.yaml          MySQL + migrations + API, in the right order
+  .github/workflows/    CI: tests (Node 22 + 24) and a full Docker stack check
   archive/old-api/      The original API, kept for reference only
   BACKEND_PLAN.md       The phase-by-phase plan this backend was built from
 ```

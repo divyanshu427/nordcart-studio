@@ -23,8 +23,14 @@ export interface ValidationIssue {
   message: string;
 }
 
+/**
+ * A client needs the first few problems to fix its request, not every one of them.
+ * The cap keeps a malicious body from turning into a huge error response.
+ */
+export const MAX_REPORTED_ISSUES = 20;
+
 export function formatZodIssues(issues: ZodIssue[], location?: string): ValidationIssue[] {
-  return issues.map((issue) => ({
+  return issues.slice(0, MAX_REPORTED_ISSUES).map((issue) => ({
     ...(location ? { location } : {}),
     path: issue.path.join('.'),
     message: issue.message,

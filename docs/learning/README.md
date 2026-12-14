@@ -27,7 +27,7 @@ For each phase:
 | 7 | [Connecting the front ends: proxy, env vars, smoke test, root password](phase-7-connect-frontends.md) | Done |
 | 8 | [Automated tests: coverage, error contract, test design](phase-8-automated-tests.md) | Done |
 | 9 | [Authentication and authorization: argon2, sessions, cookies, CSRF](phase-9-auth.md) | Done |
-| 10 | Production build and deployment | Not started |
+| 10 | [Production: build, Docker, CI, pagination, backups, a security audit](phase-10-production.md) | Done |
 
 ## Glossary
 
@@ -184,3 +184,24 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **Account enumeration** | Learning which emails have accounts from different messages or response times | Phase 9 |
 | **Session fixation** | An attacker plants a session id before you log in; prevented by issuing a new one at login | Phase 9 |
 | **Open redirect** | Redirecting to a URL taken from the request; must be limited to your own paths | Phase 9 |
+| **Bundle** | One JavaScript file built from many source files (here with esbuild), runnable by plain `node` | Phase 10 |
+| **Source map** | A file mapping bundled code back to the original source lines, so stack traces stay readable | Phase 10 |
+| **Container image** | A frozen file system plus a start command; runs the same on every machine | Phase 10 |
+| **Multi-stage build** | A Dockerfile that builds in one stage and copies only the result into a small final stage | Phase 10 |
+| **Layer cache** | Docker reuses a build step's result until its inputs change; copy manifests before source | Phase 10 |
+| **Healthcheck** | A command the container runtime runs repeatedly to decide whether a container is healthy | Phase 10 |
+| **PID 1** | The first process in a container; it must handle signals itself (exec-form `CMD`) | Phase 10 |
+| **Docker Compose** | A file describing several containers, their settings and their start-up order | Phase 10 |
+| **Peer dependency** | A package a library expects *you* to install (e.g. a plugin's host framework) | Phase 10 |
+| **npm overrides** | Forces one version of a package everywhere in the dependency tree | Phase 10 |
+| **Offset pagination** | `LIMIT n OFFSET k`: reads and throws away `k` rows; rows shift when data changes | Phase 10 |
+| **Keyset (cursor) pagination** | "Continue after this sort key": uses the index, constant cost, no duplicates | Phase 10 |
+| **`Link` header** | Standard HTTP header (RFC 8288) carrying related URLs, e.g. `rel="next"` | Phase 10 |
+| **Denial of service (DoS)** | Making a service unavailable, e.g. with requests that cost far more to handle than to send | Phase 10 |
+| **Accepted risk** | A known issue deliberately left in place, written down with its mitigations and a follow-up | Phase 10 |
+| **CI (continuous integration)** | Every push is built and tested automatically on a clean machine | Phase 10 |
+| **`pipefail`** | Shell option: a pipeline fails if *any* command in it fails, not just the last | Phase 10 |
+| **`mysqldump --single-transaction`** | A consistent backup of InnoDB tables without locking them | Phase 10 |
+| **Restore drill** | Actually restoring a backup (into a new database) to prove it works | Phase 10 |
+| **RPO** | Recovery point objective: how much recent data you can afford to lose | Phase 10 |
+| **Expand / contract migration** | Add new schema first, switch code, remove old schema later; keeps deploys reversible | Phase 10 |

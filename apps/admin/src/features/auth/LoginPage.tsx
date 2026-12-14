@@ -5,11 +5,7 @@ import { useLogin } from '../../api/auth';
 import { Button } from '../../components/ui/Button';
 import { FormField } from '../../components/ui/FormField';
 import { TextInput } from '../../components/ui/TextInput';
-
-/** Only same-app paths: never redirect to another site after login ("open redirect"). */
-function safeNext(next: string | null): string {
-  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
-}
+import { safeNext } from './safeNext';
 
 export function LoginPage() {
   const navigate = useNavigate();

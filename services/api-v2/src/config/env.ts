@@ -51,6 +51,10 @@ const envSchema = z
   DB_PASSWORD: z.string().min(1),
   DB_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
   DB_SSL: booleanString.default('false'),
+  // Explicit opt-out of the "TLS in production" rule, for a database reachable
+  // ONLY over a private network on the same machine (docker compose's network).
+  // Never set it for a database across a real network: use DB_SSL=true there.
+  DB_ALLOW_PLAINTEXT: booleanString.default('false'),
 
   // --- Authentication (Phase 9) ---
   // Origins allowed to send state-changing requests (login, save, publish,
@@ -69,11 +73,18 @@ const envSchema = z
   // Rules that involve SEVERAL variables at once.
   .superRefine((config, ctx) => {
     // Passwords must never cross a real network unencrypted.
-    if (config.NODE_ENV === 'production' && !config.DB_SSL && !isLoopbackHost(config.DB_HOST)) {
+    if (
+      config.NODE_ENV === 'production' &&
+      !config.DB_SSL &&
+      !config.DB_ALLOW_PLAINTEXT &&
+      !isLoopbackHost(config.DB_HOST)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['DB_SSL'],
-        message: 'must be "true" in production when the database is on another host',
+        message:
+          'must be "true" in production when the database is on another host ' +
+          '(or set DB_ALLOW_PLAINTEXT=true if it is only reachable over a private network)',
       });
     }
   });

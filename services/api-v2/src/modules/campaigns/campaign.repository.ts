@@ -37,7 +37,45 @@ import type {
  * page, doing one index lookup per campaign, while the others must process every
  * version before returning anything.
  */
-export async function listCampaigns(db: Queryable): Promise<CampaignSummaryRow[]> {
+/** Where a page starts: the sort key of the last row of the previous page. */
+export interface ListPosition {
+  createdAt: Date;
+  id: number;
+}
+
+/**
+ * The sort key of ANY campaign, deleted ones included: if the last campaign on
+ * a page is deleted before "Load more" is clicked, its position is still valid.
+ */
+export async function findListPosition(db: Queryable, publicId: string): Promise<ListPosition | undefined> {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    'SELECT created_at, id FROM campaigns WHERE public_id = ?',
+    [publicId],
+  );
+  const row = rows[0];
+  return row ? { createdAt: row.created_at as Date, id: row.id as number } : undefined;
+}
+
+/**
+ * One page of live campaigns, newest first: KEYSET pagination.
+ *
+ * Instead of OFFSET 5000 (read and throw away 5,000 rows, and rows shift when
+ * someone inserts), "continue after this sort key": the index jumps straight
+ * there, so page 100 costs the same as page 1, and no row is skipped or shown
+ * twice when campaigns are created while you scroll.
+ *
+ * The sort key must be UNIQUE, so `id` breaks ties between equal created_at.
+ * The (a < x OR (a = x AND b < y)) form is what the optimizer turns into a
+ * range scan on idx_campaigns_deleted_created (deleted_at, created_at, +id).
+ */
+export async function listCampaigns(
+  db: Queryable,
+  options: { limit: number; after?: ListPosition },
+): Promise<CampaignSummaryRow[]> {
+  const { limit, after } = options;
+  const afterClause = after ? 'AND (c.created_at < ? OR (c.created_at = ? AND c.id < ?))' : '';
+  const params = after ? [after.createdAt, after.createdAt, after.id, limit] : [limit];
+
   const [rows] = await db.execute<CampaignSummaryRow[]>(
     `SELECT c.public_id,
             c.name,
@@ -50,7 +88,10 @@ export async function listCampaigns(db: Queryable): Promise<CampaignSummaryRow[]
          ON v.campaign_id = c.id
         AND v.version = (SELECT MAX(v2.version) FROM campaign_versions v2 WHERE v2.campaign_id = c.id)
       WHERE c.deleted_at IS NULL
-      ORDER BY c.created_at DESC, c.id DESC`,
+        ${afterClause}
+      ORDER BY c.created_at DESC, c.id DESC
+      LIMIT ?`,
+    params,
   );
   return rows;
 }

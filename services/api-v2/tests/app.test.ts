@@ -5,7 +5,7 @@
  */
 import request from 'supertest';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createApp, type AppDependencies } from '../src/app.js';
+import { createApp, JSON_BODY_LIMIT_BYTES, type AppDependencies } from '../src/app.js';
 import { createPool } from '../src/db/pool.js';
 
 const healthyDb = () => Promise.resolve();
@@ -104,11 +104,11 @@ describe('errors', () => {
     expect(res.body.code).toBe('MALFORMED_JSON');
   });
 
-  it('bodies over 1 MB return 413', async () => {
+  it('bodies over the JSON limit return 413', async () => {
     const res = await request(makeApp())
       .post('/admin/campaigns')
       .set('content-type', 'application/json')
-      .send(JSON.stringify({ x: 'a'.repeat(1_100_000) }));
+      .send(JSON.stringify({ x: 'a'.repeat(JSON_BODY_LIMIT_BYTES) }));
     expect(res.status).toBe(413);
     expect(res.body.code).toBe('PAYLOAD_TOO_LARGE');
   });

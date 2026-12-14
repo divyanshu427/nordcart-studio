@@ -14,6 +14,25 @@ export const campaignIdParams = z.object({
 });
 export type CampaignIdParams = z.infer<typeof campaignIdParams>;
 
+/**
+ * GET /admin/campaigns?limit=50&after=<campaignId>
+ *
+ *   limit  page size, 1-100 (default 50): a list endpoint must never return "everything"
+ *   after  the campaignId of the LAST item of the previous page (keyset cursor).
+ *          A public id, not created_at/id: internal ids never leave the API.
+ */
+export const LIST_PAGE_SIZE = { default: 50, max: 100 } as const;
+export const listCampaignsQuery = z.object({
+  limit: z.coerce
+    .number({ invalid_type_error: 'limit must be a number' })
+    .int('limit must be a whole number')
+    .min(1, 'limit must be at least 1')
+    .max(LIST_PAGE_SIZE.max, `limit must be at most ${LIST_PAGE_SIZE.max}`)
+    .default(LIST_PAGE_SIZE.default),
+  after: z.string().uuid('after must be a campaignId (UUID)').optional(),
+});
+export type ListCampaignsQuery = z.infer<typeof listCampaignsQuery>;
+
 export const DEFAULT_CAMPAIGN_NAME = 'Untitled Campaign';
 
 /**

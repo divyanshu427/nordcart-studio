@@ -19,7 +19,10 @@
     "test:watch": "vitest",
     "smoke": "tsx --env-file-if-exists=.env scripts/smoke.ts",
     "test:coverage": "vitest run --coverage",
-    "user:create": "tsx --env-file-if-exists=.env scripts/create-user.ts"
+    "user:create": "tsx --env-file-if-exists=.env scripts/create-user.ts",
+    "build": "tsx scripts/build.ts",
+    "start": "node --enable-source-maps dist/server.js",
+    "sessions:cleanup": "tsx --env-file-if-exists=.env scripts/cleanup-sessions.ts"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
@@ -28,6 +31,7 @@
     "@types/node": "^26.6.12",
     "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.2",
     "pino-pretty": "^13.2.0",
     "supertest": "^7.3.2",
     "tsx": "^4.23.16",

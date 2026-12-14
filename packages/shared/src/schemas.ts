@@ -1,5 +1,25 @@
 import { z } from 'zod';
 
+/** Upper bound on blocks per campaign. Also keeps the validation cost of one request bounded. */
+export const MAX_BLOCKS = 30;
+
+/**
+ * `array.max(n)`, but checked BEFORE any element is validated.
+ *
+ * Zod 3 validates every element (and records an issue for each one) before it
+ * reports that the array is too long: 1 MB of `{}` gave 1.3 million issues and
+ * ~320 MB of heap in one request (advisory GHSA-mrhx-c7xc-m3w5; fixed only in zod 4).
+ * `.pipe()` never runs its second schema when the first one fails, so an
+ * oversized array is rejected after one `.length` check. Non-arrays pass the
+ * first step on purpose, so the second step can say "Expected array".
+ * Input and output types are the same as `array.max(n)`.
+ */
+export function maxLengthFirst<T extends z.ZodArray<z.ZodTypeAny>>(array: T, max: number, message: string) {
+  return z
+    .custom<z.input<T>>((value) => !Array.isArray(value) || value.length <= max, { message })
+    .pipe(array.max(max, message));
+}
+
 const optionalString = z.string().optional().or(z.literal(''));
 
 export const heroSchema = z
@@ -39,10 +59,11 @@ export const productGridSchema = z
   .object({
     title: optionalString,
     layout: z.union([z.literal(2), z.literal(3), z.literal(4)]),
-    products: z
-      .array(productItemSchema)
-      .min(1, 'At least one product is required')
-      .max(12, 'Maximum 12 products'),
+    products: maxLengthFirst(
+      z.array(productItemSchema).min(1, 'At least one product is required'),
+      12,
+      'Maximum 12 products',
+    ),
     maxItems: z.number().int().min(1).max(12).default(8),
   })
   .refine(
@@ -66,5 +87,5 @@ export const blockSchema = z.discriminatedUnion('type', [
 ]);
 
 export const campaignConfigSchema = z.object({
-  blocks: z.array(blockSchema),
+  blocks: maxLengthFirst(z.array(blockSchema), MAX_BLOCKS, `Maximum ${MAX_BLOCKS} blocks`),
 });

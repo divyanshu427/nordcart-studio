@@ -82,6 +82,79 @@ describe('GET /admin/campaigns', () => {
   });
 });
 
+describe('GET /admin/campaigns: keyset pagination (Phase 10)', () => {
+  /** Follows Link: rel="next" until there is none, like a client would. */
+  async function allPages(firstUrl: string) {
+    const pages: string[][] = [];
+    for (let url: string | undefined = firstUrl; url; ) {
+      const res = await asUser(app(), cookie).get(url);
+      expect(res.status).toBe(200);
+      pages.push(res.body.map((c: { name: string }) => c.name));
+      url = /^<([^>]+)>; rel="next"$/.exec(res.headers.link ?? '')?.[1];
+    }
+    return pages;
+  }
+
+  async function campaignsNamed(names: string[], createdAt: (i: number) => Date) {
+    const made = [];
+    for (const [i, name] of names.entries()) {
+      const c = await createCampaign(pool, { name, createdAt: createdAt(i) });
+      await insertVersion(pool, c.id, { version: 1 });
+      made.push(c);
+    }
+    return made;
+  }
+
+  it('walks every campaign exactly once, even when created_at TIES (id breaks the tie)', async () => {
+    // c2, c3 and c4 share a timestamp: a cursor on created_at alone would skip or repeat them.
+    const hoursAgo = [-20, -10, -10, -10, -5]; // c1 oldest, c2-c4 tied, c5 newest
+    await campaignsNamed(['c1', 'c2', 'c3', 'c4', 'c5'], (i) => at(hoursAgo[i]!));
+    expect(await allPages('/admin/campaigns?limit=2')).toEqual([['c5', 'c4'], ['c3', 'c2'], ['c1']]);
+  });
+
+  it('the last page has no Link header; the default page size is 50', async () => {
+    await campaignsNamed(Array.from({ length: 51 }, (_, i) => `c${i}`), (i) => at(-100 + i));
+    const pages = await allPages('/admin/campaigns');
+    expect(pages.map((p) => p.length)).toEqual([50, 1]);
+    expect(pages[1]).toEqual(['c0']);
+  });
+
+  it('creating a campaign while paging neither repeats nor skips rows (OFFSET would repeat one)', async () => {
+    await campaignsNamed(['c1', 'c2', 'c3', 'c4'], (i) => at(-10 + i));
+    const first = await asUser(app(), cookie).get('/admin/campaigns?limit=2');
+    expect(first.body.map((c: { name: string }) => c.name)).toEqual(['c4', 'c3']);
+
+    await campaignsNamed(['new'], () => at(0)); // the newest: lands on page 1, before the cursor
+    const next = /<([^>]+)>/.exec(first.headers.link!)![1]!;
+    const second = await asUser(app(), cookie).get(next);
+    expect(second.body.map((c: { name: string }) => c.name)).toEqual(['c2', 'c1']);
+  });
+
+  it('the cursor still works if that campaign was deleted in the meantime', async () => {
+    const [, c2] = await campaignsNamed(['c1', 'c2', 'c3'], (i) => at(-10 + i));
+    const first = await asUser(app(), cookie).get('/admin/campaigns?limit=2');
+    expect(first.headers.link).toContain(`after=${c2!.publicId}`);
+
+    await asUser(app(), cookie).delete(`/admin/campaigns/${c2!.publicId}`);
+    const next = /<([^>]+)>/.exec(first.headers.link!)![1]!;
+    expect((await asUser(app(), cookie).get(next)).body.map((c: { name: string }) => c.name)).toEqual(['c1']);
+  });
+
+  it.each([
+    ['limit=0', 'limit'],
+    ['limit=101', 'limit'],
+    ['limit=abc', 'limit'],
+    ['limit=1.5', 'limit'],
+    ['after=42', 'after'],
+    ['after=00000000-0000-4000-8000-000000000000', 'after'], // well-formed, but no such campaign
+  ])('?%s → 400 on %s', async (query, path) => {
+    const res = await asUser(app(), cookie).get(`/admin/campaigns?${query}`);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(res.body.details).toEqual([expect.objectContaining({ location: 'query', path })]);
+  });
+});
+
 describe('GET /admin/campaigns/:campaignId/versions', () => {
   it('returns all versions NEWEST FIRST with the campaign name and public id', async () => {
     const c = await createCampaign(pool, { name: 'Winter' });

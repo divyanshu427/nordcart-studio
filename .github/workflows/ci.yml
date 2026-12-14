@@ -1,0 +1,180 @@
+# Continuous integration: every push and pull request is checked on a clean
+# machine, so "works on my laptop" is never the only evidence.
+#
+#   test    typecheck + the whole test suite (with coverage thresholds) against
+#           a real MySQL 8.4, on both supported Node versions; then the build.
+#   docker  builds the production image, starts the full compose stack exactly
+#           as a server would, runs the end-to-end smoke test against the
+#           CONTAINER, and checks it stops gracefully.
+name: CI
+
+on:
+  push:
+    branches: [main, 'phase-*/**']
+  pull_request:
+
+# A newer push to the same branch cancels the older, now-pointless run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege for the workflow's GITHUB_TOKEN: it only needs to read the code.
+permissions:
+  contents: read
+
+# `shell: bash` = bash -eo pipefail. The default (bash -e) ignores failures on
+# the LEFT of a pipe: a failing `mysqldump | gzip` would pass unnoticed.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: test (node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24] # engines: ">=22"; 24 is what the Docker image runs
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          # A throwaway database inside a throwaway VM, reachable only from this
+          # job. Not a secret; the APP's passwords are generated below.
+          MYSQL_ROOT_PASSWORD: ci-root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-root --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+
+    env:
+      NODE_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_NAME: nordcart_test
+      DB_USER: nordcart_app
+      MIGRATOR_USER: nordcart_migrator
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies (exactly the lockfile)
+        run: npm ci --ignore-scripts
+
+      - name: Create the test database and least-privilege users
+        run: |
+          app_pw="$(openssl rand -hex 24)"; migrator_pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$app_pw"; echo "::add-mask::$migrator_pw"
+          echo "DB_PASSWORD=$app_pw" >> "$GITHUB_ENV"
+          echo "MIGRATOR_PASSWORD=$migrator_pw" >> "$GITHUB_ENV"
+          MYSQL_PWD=ci-root mysql -h 127.0.0.1 -uroot <<SQL
+            CREATE DATABASE nordcart_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+            CREATE USER 'nordcart_migrator'@'%' IDENTIFIED BY '$migrator_pw';
+            GRANT CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE ON nordcart_test.* TO 'nordcart_migrator'@'%';
+            CREATE USER 'nordcart_app'@'%' IDENTIFIED BY '$app_pw';
+            GRANT SELECT, INSERT, UPDATE, DELETE ON nordcart_test.* TO 'nordcart_app'@'%';
+          SQL
+
+      - name: Typecheck (API, admin, storefront)
+        run: npm run typecheck
+
+      - name: Tests with coverage thresholds
+        run: npm run test:coverage
+
+      - name: Production build
+        run: npm run build -w services/api-v2
+
+  docker:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies (for the smoke test script only)
+        run: npm ci --ignore-scripts
+
+      - name: Generate .env (random passwords) and allow the smoke test's origin
+        run: |
+          sh docker/init-env.sh
+          # The smoke test talks to the API directly, so it is the "admin app" here.
+          echo "ADMIN_ORIGINS=http://localhost:4001" >> .env
+          echo "CORS_ORIGINS=http://localhost:5174" >> .env
+
+      - name: Build the image and start mysql → migrate → api
+        run: docker compose up --detach --build --wait --wait-timeout 180 api
+
+      - name: The image runs as a non-root user and holds no dev tools
+        run: |
+          test "$(docker compose exec -T api id -un)" = node
+          # (not `! cmd`: bash's set -e ignores negated commands, so that could never fail)
+          for tool in typescript vitest esbuild tsx; do
+            if docker compose exec -T api test -e "/app/node_modules/$tool"; then
+              echo "dev dependency $tool is in the production image"; exit 1
+            fi
+          done
+          docker image ls nordcart-api:local --format 'image size: {{.Size}}'
+
+      - name: Create an admin user (password via stdin, never on a command line)
+        run: |
+          smoke_pw="$(openssl rand -hex 24)"; echo "::add-mask::$smoke_pw"
+          echo "SMOKE_PASSWORD=$smoke_pw" >> "$GITHUB_ENV"
+          printf '%s\n' "$smoke_pw" | docker compose exec -T api node dist/create-user.js --email smoke@ci.local --role admin
+
+      - name: End-to-end smoke test against the container
+        env:
+          SMOKE_EMAIL: smoke@ci.local
+          ADMIN_URL: http://localhost:4001
+          API_URL: http://localhost:4001
+        run: npm run smoke
+
+      - name: Session cleanup job runs with the app user's rights
+        run: docker compose exec -T api node dist/cleanup-sessions.js
+
+      - name: Migrations are idempotent (a second run applies nothing)
+        run: |
+          # Not `... | grep -q`: grep -q exits at the first match, the writer gets
+          # SIGPIPE, and pipefail would fail the step even though it worked.
+          out="$(docker compose run --rm migrate)"; echo "$out"
+          grep -q "nothing to migrate" <<<"$out"
+
+      - name: Backup → restore into a NEW database → identical checksums (docs/DEPLOY.md)
+        run: |
+          # Inside the mysql container, so no password ever leaves it.
+          sql() { docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N "$@"' sh "$@"; }
+          docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --skip-add-locks --no-tablespaces --hex-blob nordcart' | gzip > backup.sql.gz
+          sql -e 'CREATE DATABASE nordcart_restore'
+          gunzip -c backup.sql.gz | sql nordcart_restore
+          for t in users campaigns campaign_versions sessions schema_migrations; do
+            live=$(sql -e "CHECKSUM TABLE nordcart.$t" | cut -f2)
+            restored=$(sql -e "CHECKSUM TABLE nordcart_restore.$t" | cut -f2)
+            echo "$t: $live / $restored"
+            test -n "$live" && test "$live" = "$restored"
+          done
+
+      - name: SIGTERM → graceful shutdown, exit code 0
+        run: |
+          docker compose stop api
+          docker compose logs api | grep -q '"msg":"shutdown complete"'
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps -aq api)")" = 0
+
+      - name: Logs (on failure)
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Clean up
+        if: always()
+        run: docker compose down --volumes

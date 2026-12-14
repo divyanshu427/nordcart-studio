@@ -15,13 +15,29 @@
  */
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mysql, { type Connection, type RowDataPacket } from 'mysql2/promise';
 import { env, requireMigratorCredentials } from '../config/env.js';
 import { openConnection } from './connection.js';
 
-export const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations/', import.meta.url));
+/**
+ * The migrations/ folder of this package. Found by walking UP from this file to
+ * the folder that has both package.json and migrations/, so it works from
+ * src/db/ (tsx), from dist/ (the production bundle) and inside the Docker image.
+ * A fixed relative path would break as soon as the code moves into dist/.
+ */
+function findMigrationsDir(): string {
+  for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, 'package.json')) && existsSync(path.join(dir, 'migrations'))) {
+      return path.join(dir, 'migrations') + path.sep;
+    }
+    if (path.dirname(dir) === dir) throw new Error('migrations/ folder not found');
+  }
+}
+
+export const MIGRATIONS_DIR = findMigrationsDir();
 
 /** e.g. 003_create_campaign_versions.sql */
 const FILENAME_PATTERN = /^(\d{3})_[a-z0-9_]+\.sql$/;

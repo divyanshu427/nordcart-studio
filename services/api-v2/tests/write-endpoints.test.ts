@@ -3,10 +3,11 @@
  * create, save draft, publish, soft delete, and what happens when requests
  * for the same campaign arrive at the same moment.
  */
-import type { CampaignConfig } from '@nordcart/shared';
+import { MAX_BLOCKS, type CampaignConfig } from '@nordcart/shared';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp, JSON_BODY_LIMIT_BYTES } from '../src/app.js';
+import { MAX_REPORTED_ISSUES } from '../src/middleware/errorHandler.js';
 import * as repository from '../src/modules/campaigns/campaign.repository.js';
 import { clearTables, countRows, createCampaign, insertVersion, openTestDatabase } from './helpers/db.js';
 import { asUser, loginAs } from './helpers/auth.js';
@@ -206,6 +207,63 @@ describe('POST /admin/campaigns/:campaignId/draft', () => {
     expect(res.status).toBe(404);
     expect(res.body.code).toBe('CAMPAIGN_NOT_FOUND');
     expect((await saveDraft('not-a-uuid', { configJson: heroConfig('x') })).status).toBe(400);
+  });
+});
+
+// ------------------------------------------- big bodies stay cheap (Phase 10)
+
+describe('oversized configs are rejected cheaply', () => {
+  const product = (i: number) => ({
+    id: `sku-${String(i).padStart(6, '0')}`,
+    name: `Product number ${i} with a fairly long marketing name`.padEnd(80, '.'),
+    price: 1999.99,
+    imageUrl: `https://cdn.example.com/images/products/${'x'.repeat(120)}/${i}.webp`,
+    badge: 'Bestseller',
+  });
+  const grid = (b: number) => ({
+    id: `block-${b}`,
+    type: 'productGrid' as const,
+    data: { title: `Grid ${b}`, layout: 3 as const, maxItems: 12, products: Array.from({ length: 12 }, (_, i) => product(b * 100 + i)) },
+  });
+
+  it('the largest realistic campaign (MAX_BLOCKS grids x 12 long products) fits under the body limit and saves', async () => {
+    const id = await createViaApi();
+    const configJson = { blocks: Array.from({ length: MAX_BLOCKS }, (_, b) => grid(b)) };
+    expect(JSON.stringify({ configJson }).length).toBeLessThan(JSON_BODY_LIMIT_BYTES);
+
+    expect((await saveDraft(id, { configJson })).status).toBe(200);
+  });
+
+  it('too many blocks or products: ONE issue (the length), no per-element issues', async () => {
+    const id = await createViaApi();
+    // The extra blocks are junk on purpose: they must never be validated.
+    const blocks = await saveDraft(id, { configJson: { blocks: Array.from({ length: MAX_BLOCKS + 1 }, () => ({})) } });
+    expect(blocks.status).toBe(400);
+    expect(blocks.body.details).toEqual([
+      { location: 'body', path: 'configJson.blocks', message: `Maximum ${MAX_BLOCKS} blocks` },
+    ]);
+
+    const tooMany = grid(0);
+    tooMany.data.products = Array.from({ length: 5000 }, () => ({}) as ReturnType<typeof product>);
+    const products = await saveDraft(id, { configJson: { blocks: [tooMany] } });
+    expect(products.status).toBe(400);
+    expect(products.body.details).toEqual([
+      { location: 'body', path: 'configJson.blocks.0.data.products', message: 'Maximum 12 products' },
+    ]);
+  });
+
+  it('a body of junk just under the limit is a quick 400, never a 500', async () => {
+    const id = await createViaApi();
+    const junkBlocks = Array.from({ length: MAX_BLOCKS }, (_, b) => ({
+      ...grid(b),
+      data: { layout: 3, products: Array.from({ length: 12 }, () => ({})) },
+    }));
+    const started = performance.now();
+    const res = await saveDraft(id, { configJson: { blocks: junkBlocks } });
+
+    expect(res.status).toBe(400);
+    expect(res.body.details.length).toBeLessThanOrEqual(MAX_REPORTED_ISSUES);
+    expect(performance.now() - started).toBeLessThan(1000); // was 600+ ms of pure CPU for 1 MB
   });
 });
 

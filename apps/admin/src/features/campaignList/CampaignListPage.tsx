@@ -10,7 +10,8 @@ import { CreateCampaignDialog } from './components/CreateCampaignDialog';
 
 export function CampaignListPage() {
   const navigate = useNavigate();
-  const { data: campaigns, isLoading, error } = useCampaigns();
+  const { data, isLoading, error, hasNextPage, fetchNextPage, isFetchingNextPage } = useCampaigns();
+  const campaigns = data?.pages.flatMap((page) => page.items);
   const createMutation = useCreateCampaign();
   const deleteMutation = useDeleteCampaign();
   const [showCreate, setShowCreate] = useState(false);
@@ -123,6 +124,14 @@ export function CampaignListPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {hasNextPage && (
+        <div className="mt-4 text-center">
+          <Button variant="secondary" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
+            {isFetchingNextPage ? 'Loading...' : 'Load more'}
+          </Button>
         </div>
       )}
 

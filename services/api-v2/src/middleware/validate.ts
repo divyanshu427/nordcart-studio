@@ -16,7 +16,7 @@
 import type { RequestHandler, Response } from 'express';
 import type { ZodTypeAny } from 'zod';
 import { ValidationError } from '../lib/errors.js';
-import { formatZodIssues, type ValidationIssue } from './errorHandler.js';
+import { formatZodIssues, MAX_REPORTED_ISSUES, type ValidationIssue } from './errorHandler.js';
 
 type RequestPart = 'params' | 'query' | 'body';
 type Schemas = Partial<Record<RequestPart, ZodTypeAny>>;
@@ -29,7 +29,7 @@ export interface Validated<Params = unknown, Query = unknown, Body = unknown> {
 
 export function validate(schemas: Schemas): RequestHandler {
   return (req, res, next) => {
-    const issues: ValidationIssue[] = [];
+    let issues: ValidationIssue[] = [];
     const validated: Record<string, unknown> = {};
 
     for (const part of ['params', 'query', 'body'] as const) {
@@ -40,12 +40,14 @@ export function validate(schemas: Schemas): RequestHandler {
       if (result.success) {
         validated[part] = result.data;
       } else {
-        issues.push(...formatZodIssues(result.error.issues, part));
+        // concat, not push(...spread): spread passes every element as a function
+        // argument, and ~100k+ arguments overflow the call stack (a RangeError → 500).
+        issues = issues.concat(formatZodIssues(result.error.issues, part));
       }
     }
 
     if (issues.length > 0) {
-      throw new ValidationError('Invalid request', { details: issues });
+      throw new ValidationError('Invalid request', { details: issues.slice(0, MAX_REPORTED_ISSUES) });
     }
 
     res.locals.validated = validated;

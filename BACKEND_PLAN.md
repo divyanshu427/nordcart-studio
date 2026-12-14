@@ -791,21 +791,36 @@ Any other request touching the **same** campaign now waits until you commit. Req
 
 **Tasks**
 
-- [ ] **Production build.** `@nordcart/shared` exports raw TypeScript (`"main": "./src/index.ts"`), which plain `node` can't run.
+- [x] **Production build.** `@nordcart/shared` exports raw TypeScript (`"main": "./src/index.ts"`), which plain `node` can't run.
   - Bundle the API with `tsup` or `esbuild` into `dist/server.js`. The bundle includes the shared package.
   - Add `"build"` and `"start": "node dist/server.js"` scripts.
-- [ ] **Dockerfile** (multi-stage):
+- [x] **Dockerfile** (multi-stage):
   - Build stage: install dependencies and build.
   - Runtime stage: production dependencies only, run as a non-root `node` user, `NODE_ENV=production`.
   - Add a `HEALTHCHECK` on `/health/live`.
-- [ ] **docker-compose**: MySQL 8.4 (with a healthcheck), plus a one-off `migrate` service, plus the API. The API starts only after MySQL is healthy and migrations have finished.
-- [ ] **Pagination** on `GET /admin/campaigns` (`?limit=20&cursor=...`). Explain cursor vs offset pagination.
-- [ ] **Request timeouts**: set `server.requestTimeout` and `server.headersTimeout`.
-- [ ] **CI**: a GitHub Actions workflow that starts a MySQL service container, then runs migrate, typecheck and tests on every push.
-- [ ] **Backups:**
+- [x] **docker-compose**: MySQL 8.4 (with a healthcheck), plus a one-off `migrate` service, plus the API. The API starts only after MySQL is healthy and migrations have finished.
+- [x] **Pagination** on `GET /admin/campaigns` (`?limit=20&cursor=...`). Explain cursor vs offset pagination.
+- [x] **Request timeouts**: set `server.requestTimeout` and `server.headersTimeout`.
+- [x] **CI**: a GitHub Actions workflow that starts a MySQL service container, then runs migrate, typecheck and tests on every push.
+- [x] **Backups:**
   - `mysqldump --single-transaction nordcart_dev > backup.sql`
   - Practice restoring into a new database. A backup you've never restored isn't a backup.
-- [ ] **Deploy** (optional): Railway, Render or Fly.io for the API, with a managed MySQL. Put secrets in the platform's secret store, never in the repo.
+- [ ] **Deploy** (optional): Railway, Render or Fly.io for the API, with a managed MySQL. Put secrets in the platform's secret store, never in the repo. *(Not done: written up as steps in `docs/DEPLOY.md`.)*
+
+- [x] Results and extras from Phase 10:
+  - **Build:** esbuild bundles 4 entry points (server, migrate, create-user, cleanup-sessions) with `@nordcart/shared` inlined and npm packages external, plus source maps. The migrations folder is now found from `src/` or `dist/`.
+  - **Image:** multi-stage; `npm ci --ignore-scripts`; production stage has 107 packages and no dev tools; non-root `node`; exec-form CMD (SIGTERM reaches Node); `HEALTHCHECK` on **`/health/ready`** (not `/live`: Compose uses health for start-up order, so it should include the database). Rehearsed without Docker; the production bundle passed the full smoke test in `NODE_ENV=production`.
+  - **Compose:** `mysql` (TCP healthcheck, no published port) → `migrate` (must exit 0) → `api` (127.0.0.1 only). Only `migrate` gets the migrator password. `docker/init-env.sh` generates passwords; the init script validates them before building SQL. New `DB_ALLOW_PLAINTEXT` = explicit opt-out of "TLS in production" for a private network.
+  - **Pagination:** keyset on `(created_at, id)` with the public `campaignId` as the cursor (`?limit=&after=`), next page in a `Link` header, body unchanged. `EXPLAIN ANALYZE` on 20k rows: 0.40 ms / 51 rows at row 15,000, vs 90.1 ms / 15,051 rows with OFFSET. Admin uses `useInfiniteQuery` + "Load more".
+  - **Request timeouts:** already set in Phase 3 (`headersTimeout` 15 s, `requestTimeout` 30 s).
+  - **Session cleanup:** `npm run sessions:cleanup` deletes expired sessions in batches of 1,000 (the open item from Phase 9).
+  - **Dependency audit (6 → 1 advisories), and three bugs in our own code:**
+    - Express 4 was hidden in the tree via `express-rate-limit`'s peer dependency → `overrides` + `npm dedupe`.
+    - Open redirect in `safeNext()` (`/\evil.com`) → resolve with `new URL()` and compare origins. `react-router-dom` → 7.18.7.
+    - zod 3 array DoS, measured at ~320 MB heap per 1 MB request, which through HTTP became a **500** (`push(...spread)` stack overflow) → 256 KB body limit, `maxLengthFirst` (length checked before elements; `MAX_BLOCKS = 30`), at most 20 reported issues. Now 413/400 in ~35 ms. zod 3 stays flagged: accepted risk, zod 4 is a follow-up.
+  - **CI:** `test` job (Node 22 + 24, MySQL 8.4 service, generated masked passwords, typecheck + coverage + build); `docker` job (compose up, non-root check, smoke test against the container, cleanup job, idempotent migrate, backup/restore drill, graceful stop). Runs with `pipefail`.
+  - **Backups:** the drill's first restore **failed** (`LOCK TABLES` needs a privilege the migrator doesn't have) and left a half-restored database. Fixed with `--skip-add-locks`; all 5 tables matched by `CHECKSUM TABLE`. Runbook in `docs/DEPLOY.md`.
+  - **186 tests** (16 new); coverage 96.0 / 89.7 / 98.8 / 97.1 %; thresholds ratcheted up to 96 / 89 / 98 / 97.
 
 **Done when**
 

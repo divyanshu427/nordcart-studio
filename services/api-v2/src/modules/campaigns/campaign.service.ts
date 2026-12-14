@@ -31,7 +31,7 @@ import {
 } from './campaign.mapper.js';
 import type { AuthUser } from '../auth/auth.service.js';
 import * as repository from './campaign.repository.js';
-import type { CreateCampaignBody, SaveDraftBody } from './campaign.schemas.js';
+import type { CreateCampaignBody, ListCampaignsQuery, SaveDraftBody } from './campaign.schemas.js';
 
 const campaignNotFound = () => new NotFoundError('Campaign not found', { code: 'CAMPAIGN_NOT_FOUND' });
 
@@ -46,9 +46,25 @@ export class CampaignService {
 
   // ---------------------------------------------------------------- reads
 
-  async listCampaigns(): Promise<CampaignSummary[]> {
-    const rows = await repository.listCampaigns(this.pool);
-    return rows.map(toCampaignSummary);
+  /**
+   * One page, plus where the next one starts (undefined = this was the last page).
+   * Asks for limit + 1 rows: the extra row only answers "is there more?", which
+   * is cheaper than a separate COUNT(*) over the whole table.
+   */
+  async listCampaigns(query: ListCampaignsQuery): Promise<{ items: CampaignSummary[]; nextAfter?: string }> {
+    let after: repository.ListPosition | undefined;
+    if (query.after) {
+      after = await repository.findListPosition(this.pool, query.after);
+      if (!after) {
+        throw new ValidationError('Invalid request', {
+          details: [{ location: 'query', path: 'after', message: 'no campaign has this id' }],
+        });
+      }
+    }
+
+    const rows = await repository.listCampaigns(this.pool, { limit: query.limit + 1, after });
+    const items = rows.slice(0, query.limit).map(toCampaignSummary);
+    return rows.length > query.limit ? { items, nextAfter: items.at(-1)!.campaignId } : { items };
   }
 
   /** 404 if the campaign doesn't exist or was deleted. A campaign always has ≥ 1 version. */

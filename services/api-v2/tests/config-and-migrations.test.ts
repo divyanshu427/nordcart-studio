@@ -42,6 +42,13 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...valid, NODE_ENV: 'production' })).not.toThrow();
   });
 
+  it('DB_ALLOW_PLAINTEXT is an explicit opt-out for a private network (docker compose)', () => {
+    const compose = { ...valid, NODE_ENV: 'production', DB_HOST: 'mysql' };
+    expect(() => parseEnv(compose)).toThrow(/DB_ALLOW_PLAINTEXT=true if it is only reachable over a private network/);
+    expect(parseEnv({ ...compose, DB_ALLOW_PLAINTEXT: 'true' }).DB_ALLOW_PLAINTEXT).toBe(true);
+    expect(parseEnv(valid).DB_ALLOW_PLAINTEXT).toBe(false); // off unless asked for
+  });
+
   it('returns a frozen object', () => {
     expect(Object.isFrozen(parseEnv(valid))).toBe(true);
   });

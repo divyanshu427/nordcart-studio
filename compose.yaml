@@ -1,0 +1,92 @@
+# The whole backend on one machine: MySQL + migrations + the API.
+#
+#   sh docker/init-env.sh          # once: writes .env with random passwords
+#   docker compose up -d --build --wait
+#   docker compose run --rm -T api node dist/create-user.js --email you@example.com --role admin  # (password from stdin)
+#   docker compose logs -f api
+#   docker compose down            # keeps the data; `down -v` also deletes it
+#
+# Start-up order is enforced, not hoped for:
+#   mysql healthy  →  migrate runs and EXITS 0  →  api starts  →  api healthy
+# If a migration fails, the api never starts against a half-migrated database.
+
+name: nordcart
+
+# Settings every Node container shares. `${VAR:?message}` = refuse to start
+# when it is missing, instead of silently running with an empty password.
+x-db-env: &db-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_HOST: mysql
+  DB_NAME: nordcart
+  DB_USER: nordcart_app
+  DB_PASSWORD: ${APP_DB_PASSWORD:?run "sh docker/init-env.sh" first}
+  # Traffic stays on this compose network inside the host (see docs/DEPLOY.md).
+  DB_ALLOW_PLAINTEXT: "true"
+
+services:
+  mysql:
+    image: mysql:8.4 # LTS release line
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run "sh docker/init-env.sh" first}
+      MYSQL_DATABASE: nordcart
+      # Read by docker/mysql-init/01-users.sh to create the two app users.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run "sh docker/init-env.sh" first}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?run "sh docker/init-env.sh" first}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # Runs ONCE, the first time the data volume is empty.
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    # No `ports:` on purpose: MySQL is reachable only from this compose network,
+    # never from the internet.
+    healthcheck:
+      # TCP (-h 127.0.0.1), not the socket: during first-start initialisation
+      # MySQL runs with networking OFF, so this stays unhealthy until the init
+      # scripts have finished and the real server is up.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u root --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # One-off job: applies pending migrations, then exits.
+  migrate:
+    build: .
+    image: nordcart-api:local
+    command: ["node", "dist/migrate.js"]
+    environment:
+      <<: *db-env
+      MIGRATOR_USER: nordcart_migrator
+      MIGRATOR_PASSWORD: ${MIGRATOR_DB_PASSWORD:?run "sh docker/init-env.sh" first}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: . # same image as migrate (the second build is fully cached)
+    image: nordcart-api:local
+    restart: unless-stopped
+    # The API never gets the migrator's password: it cannot ALTER or DROP anything.
+    environment:
+      <<: *db-env
+      PORT: "4001"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5174}
+      ADMIN_ORIGINS: ${ADMIN_ORIGINS:-http://localhost:5173}
+      # 1 when a reverse proxy (nginx, Caddy, a load balancer) sits in front.
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    ports:
+      # Bound to localhost only: put a TLS-terminating reverse proxy in front
+      # instead of exposing plain HTTP to the network.
+      - "127.0.0.1:${API_PORT:-4001}:4001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Time between SIGTERM and SIGKILL. Our shutdown gives requests 10 s to finish.
+    stop_grace_period: 20s
+
+volumes:
+  mysql-data:

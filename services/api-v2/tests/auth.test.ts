@@ -7,6 +7,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { deleteExpiredSessions } from '../src/modules/auth/auth.repository.js';
 import { asUser, createUser, loginAs, sessionCookieFor, TEST_PASSWORD } from './helpers/auth.js';
 import { clearTables, countRows, openTestDatabase } from './helpers/db.js';
 
@@ -208,6 +209,23 @@ describe('sessions: /auth/me and /auth/logout', () => {
     await pool.execute('DELETE FROM users WHERE id = ?', [user.id]);
     expect(await countRows(pool, 'sessions')).toBe(0);
     expect((await asUser(app(), cookie).get('/auth/me')).status).toBe(401);
+  });
+
+  it('cleanup deletes ONLY expired sessions, in batches (npm run sessions:cleanup)', async () => {
+    const user = await createUser(pool);
+    const cookies = [];
+    for (let i = 0; i < 7; i++) cookies.push(await sessionCookieFor(pool, user.id));
+    // Expire cookies 0-4 (by token hash: the session id is random, so "ORDER BY id" would pick random rows).
+    const hashes = cookies.slice(0, 5).map((c) => createHash('sha256').update(c.split('=')[1]!).digest('hex'));
+    await pool.query('UPDATE sessions SET expires_at = UTC_TIMESTAMP(3) - INTERVAL 1 HOUR WHERE id IN (?)', [hashes]);
+
+    // Batch size 2 → DELETEs of 2, 2, then 1 (fewer than a batch = done).
+    expect(await deleteExpiredSessions(pool, 2)).toBe(5);
+    expect(await countRows(pool, 'sessions')).toBe(2);
+    expect((await asUser(app(), cookies[5]!).get('/auth/me')).status).toBe(200);
+    expect((await asUser(app(), cookies[6]!).get('/auth/me')).status).toBe(200);
+
+    expect(await deleteExpiredSessions(pool)).toBe(0); // nothing left to do: safe to run any time
   });
 });
 

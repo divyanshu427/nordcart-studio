@@ -9,12 +9,23 @@
 import type { RequestHandler } from 'express';
 import { getValidated } from '../../middleware/validate.js';
 import { currentUser } from '../auth/auth.middleware.js';
-import type { CampaignIdParams, CreateCampaignBody, SaveDraftBody } from './campaign.schemas.js';
+import type { CampaignIdParams, CreateCampaignBody, ListCampaignsQuery, SaveDraftBody } from './campaign.schemas.js';
 import type { CampaignService } from './campaign.service.js';
 
 export function createCampaignController(service: CampaignService) {
-  const list: RequestHandler = async (_req, res) => {
-    res.json(await service.listCampaigns());
+  /**
+   * The body stays a plain array (the CampaignSummary[] contract is unchanged);
+   * the next page's URL goes in a standard Link header (RFC 8288), the way
+   * GitHub's API paginates. No header = last page.
+   */
+  const list: RequestHandler = async (req, res) => {
+    const { query } = getValidated<unknown, ListCampaignsQuery>(res);
+    const page = await service.listCampaigns(query);
+    if (page.nextAfter) {
+      const next = new URLSearchParams({ limit: String(query.limit), after: page.nextAfter });
+      res.set('Link', `<${req.baseUrl}${req.path}?${next}>; rel="next"`);
+    }
+    res.json(page.items);
   };
 
   const listVersions: RequestHandler = async (_req, res) => {

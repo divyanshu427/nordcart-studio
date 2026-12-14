@@ -7,7 +7,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ConflictError, NotFoundError } from '../src/lib/errors.js';
-import { errorHandler } from '../src/middleware/errorHandler.js';
+import { errorHandler, MAX_REPORTED_ISSUES } from '../src/middleware/errorHandler.js';
 import { requestLogger } from '../src/middleware/requestLogger.js';
 import { getValidated, validate } from '../src/middleware/validate.js';
 
@@ -108,5 +108,20 @@ describe('validate()', () => {
   it('rejects a missing body', async () => {
     const res = await request(app).post(`/campaigns/${validId}`);
     expect(res.status).toBe(400);
+  });
+
+  it('200,000 issues are still a 400 with at most MAX_REPORTED_ISSUES details (was a 500: push(...spread) overflowed the stack)', async () => {
+    // Own app: appWith()'s default 100 KB body limit would answer 413 before validate() runs.
+    const tags = express();
+    tags.use(express.json({ limit: '1mb' }));
+    tags.post('/tags', validate({ body: z.object({ tags: z.array(z.string()) }) }), (_req, res) => {
+      res.json({});
+    });
+    tags.use(errorHandler);
+    const res = await request(tags).post('/tags').send({ tags: Array.from({ length: 200_000 }, () => 0) });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(res.body.details).toHaveLength(MAX_REPORTED_ISSUES);
+    expect(res.body.details[0]).toEqual({ location: 'body', path: 'tags.0', message: 'Expected string, received number' });
   });
 });

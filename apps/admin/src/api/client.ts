@@ -24,7 +24,12 @@ interface HttpOptions extends RequestInit {
  * includes same-origin cookies by default. JavaScript never sees the cookie
  * itself (it's httpOnly).
  */
-export async function http<T>(url: string, { redirectOn401 = true, ...options }: HttpOptions = {}): Promise<T> {
+export async function http<T>(url: string, options: HttpOptions = {}): Promise<T> {
+  return (await send(url, options)).json();
+}
+
+/** Sends the request; throws ApiError for any non-2xx answer (after the 401 redirect). */
+async function send(url: string, { redirectOn401 = true, ...options }: HttpOptions = {}): Promise<Response> {
   const res = await fetch(url, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...options.headers },
@@ -39,7 +44,17 @@ export async function http<T>(url: string, { redirectOn401 = true, ...options }:
     throw new ApiError(res.status, body.code, body.error ?? `Request failed: ${res.status}`);
   }
 
-  return res.json();
+  return res;
+}
+
+/**
+ * One page of a paginated list. The API sends the next page's URL in a
+ * `Link: <url>; rel="next"` header (RFC 8288), and no header on the last page.
+ */
+export async function httpPage<T>(url: string): Promise<{ items: T[]; next?: string }> {
+  const res = await send(url);
+  const next = /<([^>]+)>;\s*rel="next"/.exec(res.headers.get('Link') ?? '')?.[1];
+  return { items: await res.json(), next };
 }
 
 /** Calls under /admin (campaigns). */

@@ -1,13 +1,20 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { CampaignConfig, CampaignVersion, CampaignSummary } from '@nordcart/shared';
-import { apiRequest } from './client';
+import { apiRequest, httpPage } from './client';
 
 // --- Queries ---
 
+/**
+ * The campaign list, one page at a time ("Load more"). Each page's URL comes
+ * from the previous page's Link header, so the client never builds cursors
+ * itself. Invalidating ['campaigns'] refetches every page already loaded.
+ */
 export function useCampaigns() {
-  return useQuery<CampaignSummary[]>({
+  return useInfiniteQuery({
     queryKey: ['campaigns'],
-    queryFn: () => apiRequest('/campaigns'),
+    queryFn: ({ pageParam }) => httpPage<CampaignSummary>(pageParam),
+    initialPageParam: '/admin/campaigns',
+    getNextPageParam: (lastPage) => lastPage.next,
   });
 }
 

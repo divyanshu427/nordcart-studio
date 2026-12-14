@@ -1,0 +1,28 @@
+# What `docker build .` may NOT send to the builder.
+# Smaller context = faster builds; and secrets never end up in an image layer.
+
+# Secrets
+**/.env
+**/.env.*
+!**/.env.example
+
+# Rebuilt inside the image
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+
+# Not needed to build the API
+.git
+.githooks
+.github
+archive
+docs
+**/tests
+**/*.md
+apps/*/*
+!apps/*/package.json
+
+# Clutter
+**/.DS_Store
+**/*.log

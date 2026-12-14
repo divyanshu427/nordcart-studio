@@ -9,7 +9,7 @@
 import type { Pool } from 'mysql2/promise';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp, JSON_BODY_LIMIT_BYTES } from '../src/app.js';
 import { createPool } from '../src/db/pool.js';
 import { clearTables, createCampaign, insertVersion, openTestDatabase } from './helpers/db.js';
 import { asUser, loginAs } from './helpers/auth.js';
@@ -122,8 +122,8 @@ describe('every error response has the same clean shape', () => {
       'BAD_REQUEST',
     ],
     [
-      'body over 1 MB',
-      () => asUser(app(), cookie).post('/admin/campaigns').set(json).send(JSON.stringify({ name: 'x'.repeat(1_100_000) })),
+      'body over the JSON limit',
+      () => asUser(app(), cookie).post('/admin/campaigns').set(json).send(JSON.stringify({ name: 'x'.repeat(JSON_BODY_LIMIT_BYTES) })),
       413,
       'PAYLOAD_TOO_LARGE',
     ],

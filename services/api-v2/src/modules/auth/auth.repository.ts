@@ -67,3 +67,21 @@ export async function deleteSession(db: Queryable, tokenHash: string): Promise<v
 export async function deleteExpiredSessionsOf(db: Queryable, userId: number): Promise<void> {
   await db.execute('DELETE FROM sessions WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP(3)', [userId]);
 }
+
+/**
+ * Deletes expired sessions in batches of `batchSize` rows. Small batches keep
+ * each DELETE short, so it never holds locks on many rows at once (a single
+ * huge DELETE on a busy table can block logins for seconds). Uses
+ * idx_sessions_expires_at. Returns how many rows were removed.
+ */
+export async function deleteExpiredSessions(db: Queryable, batchSize = 1000): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const [result] = await db.execute<ResultSetHeader>(
+      'DELETE FROM sessions WHERE expires_at <= UTC_TIMESTAMP(3) ORDER BY expires_at LIMIT ?',
+      [batchSize],
+    );
+    total += result.affectedRows;
+    if (result.affectedRows < batchSize) return total;
+  }
+}

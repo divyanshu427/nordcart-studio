@@ -1,7 +1,7 @@
 /**
  * Admin campaign routes, mounted at /admin.
  *
- *   GET /admin/campaigns                          → CampaignSummary[]
+ *   GET /admin/campaigns?limit=&after=            → CampaignSummary[] (+ Link: rel="next")
  *   GET    /admin/campaigns/:campaignId/versions  → CampaignVersion[] (newest first)
  *   POST   /admin/campaigns                       → 201 new campaign (v1 empty draft)
  *   POST   /admin/campaigns/:campaignId/draft     → 200 draft updated / 201 draft created
@@ -14,7 +14,7 @@ import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
 import { requireRole } from '../auth/auth.middleware.js';
 import { createCampaignController } from './campaign.controller.js';
-import { campaignIdParams, createCampaignBody, saveDraftBody } from './campaign.schemas.js';
+import { campaignIdParams, createCampaignBody, listCampaignsQuery, saveDraftBody } from './campaign.schemas.js';
 import type { CampaignService } from './campaign.service.js';
 
 export function createCampaignRouter(service: CampaignService): Router {
@@ -28,7 +28,7 @@ export function createCampaignRouter(service: CampaignService): Router {
     next();
   });
 
-  router.get('/campaigns', controller.list);
+  router.get('/campaigns', validate({ query: listCampaignsQuery }), controller.list);
   router.get('/campaigns/:campaignId/versions', validate({ params: campaignIdParams }), controller.listVersions);
 
   router.post('/campaigns', validate({ body: createCampaignBody }), controller.create);
