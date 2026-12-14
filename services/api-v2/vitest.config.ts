@@ -21,6 +21,10 @@ export default defineConfig({
     env: {
       ...fileEnv,
       NODE_ENV: 'test',
+      // Tests assert these origins, so they are pinned HERE, not left to a local
+      // .env.test (CI has none: the first CI run failed exactly on this).
+      CORS_ORIGINS: 'http://localhost:5173,http://localhost:5174',
+      ADMIN_ORIGINS: 'http://localhost:5173',
       // Quiet test output. Run with TEST_LOG_LEVEL=debug to see the app's logs.
       LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
     },
