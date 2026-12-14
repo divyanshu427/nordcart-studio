@@ -824,8 +824,8 @@ Any other request touching the **same** campaign now waits until you commit. Req
 
 **Done when**
 
-- [ ] `docker compose up` on a clean machine brings up a working, migrated API.
-- [ ] CI is green on GitHub.
+- [x] `docker compose up` on a clean machine brings up a working, migrated API. *(CI's `docker` job: mysql → migrate → api all healthy, 11/11 smoke steps against the container, 246 MB image.)*
+- [x] CI is green on GitHub. *(Green on the third run. The first two found real problems: tests depending on a local `.env.test`, and `set -u` in a sourced MySQL init script.)*
 
 ---
 

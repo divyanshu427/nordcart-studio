@@ -271,6 +271,7 @@ The migration runner then accepted the restored database ("4 applied, 0 pending"
 - **186 tests** (16 new). Coverage: statements 96.0%, branches 89.7%, functions 98.8%, lines 97.1%. Thresholds ratcheted up to 96/89/98/97.
 - `npm audit --omit=dev`: 6 advisories → 1 (zod 3, accepted and mitigated, see 5c).
 - The production bundle passes the full smoke test in `NODE_ENV=production`.
+- **CI green on the third run.** The `docker` job on a clean Linux machine: image **246 MB**; mysql → migrate → api all healthy; **11/11 smoke steps against the container**; a second migrate applied nothing; backup → restore gave identical checksums on all 5 tables; `SIGTERM` gave "shutdown complete" with exit code 0.
 
 ---
 
