@@ -10,6 +10,7 @@ export default defineConfig({
     // Vite forwards it to the API. Override with API_PROXY_TARGET if needed.
     proxy: {
       '/admin': process.env.API_PROXY_TARGET ?? 'http://localhost:4001',
+      '/auth': process.env.API_PROXY_TARGET ?? 'http://localhost:4001',
     },
   },
 });

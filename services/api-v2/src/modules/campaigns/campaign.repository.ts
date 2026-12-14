@@ -144,11 +144,14 @@ export async function lockCampaign(db: Queryable, publicId: string): Promise<Cam
 }
 
 /** Inserts a campaign; returns its internal id. */
-export async function insertCampaign(db: Queryable, campaign: { publicId: string; name: string }): Promise<number> {
-  const [result] = await db.execute<ResultSetHeader>('INSERT INTO campaigns (public_id, name) VALUES (?, ?)', [
-    campaign.publicId,
-    campaign.name,
-  ]);
+export async function insertCampaign(
+  db: Queryable,
+  campaign: { publicId: string; name: string; createdBy: number },
+): Promise<number> {
+  const [result] = await db.execute<ResultSetHeader>(
+    'INSERT INTO campaigns (public_id, name, created_by) VALUES (?, ?, ?)',
+    [campaign.publicId, campaign.name, campaign.createdBy],
+  );
   return result.insertId;
 }
 
@@ -186,17 +189,18 @@ export interface DraftContent {
   endsAt: Date | null;
 }
 
-/** Inserts a new DRAFT version; returns its id. */
+/** Inserts a new DRAFT version; returns its id. `createdBy` = the logged-in user who started it. */
 export async function insertDraft(
   db: Queryable,
   campaignId: number,
   version: number,
   content: DraftContent,
+  createdBy: number,
 ): Promise<number> {
   const [result] = await db.execute<ResultSetHeader>(
-    `INSERT INTO campaign_versions (campaign_id, version, status, config_json, starts_at, ends_at)
-     VALUES (?, ?, 'draft', ?, ?, ?)`,
-    [campaignId, version, JSON.stringify(content.config), content.startsAt, content.endsAt],
+    `INSERT INTO campaign_versions (campaign_id, version, status, config_json, starts_at, ends_at, created_by)
+     VALUES (?, ?, 'draft', ?, ?, ?, ?)`,
+    [campaignId, version, JSON.stringify(content.config), content.startsAt, content.endsAt, createdBy],
   );
   return result.insertId;
 }

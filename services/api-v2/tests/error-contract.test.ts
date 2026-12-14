@@ -12,8 +12,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createPool } from '../src/db/pool.js';
 import { clearTables, createCampaign, insertVersion, openTestDatabase } from './helpers/db.js';
+import { asUser, loginAs } from './helpers/auth.js';
 
 let pool: Pool;
+/** An admin's session cookie, fresh for every test. */
+let cookie: string;
 let closedPool: Pool;
 /** A REAL error object thrown by MySQL for a broken query: it carries the SQL text. */
 let realSqlError: Error & { sql?: string; sqlMessage?: string; code?: string };
@@ -34,17 +37,22 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await clearTables(pool);
+  ({ cookie } = await loginAs(pool, 'admin'));
 });
 
 /**
- * A pool whose every query fails with that real MySQL error: simulates a bug
- * (e.g. a migration not applied in production) hitting a real endpoint.
+ * A pool whose queries fail with that real MySQL error: simulates a bug (e.g.
+ * a migration not applied in production) hitting a real endpoint. Session
+ * lookups still go to the real database, so the request gets PAST the login
+ * check and the failure happens inside the endpoint itself.
  */
 function poolThatFailsWith(error: Error): Pool {
   const fail = async () => {
     throw error;
   };
-  return { execute: fail, query: fail, getConnection: fail } as unknown as Pool;
+  const execute = (sql: string, params?: unknown[]) =>
+    /\bFROM sessions\b/.test(sql) ? pool.execute(sql, params as never) : fail();
+  return { execute, query: fail, getConnection: fail } as unknown as Pool;
 }
 
 /** Anything here in an error body means internals are leaking. */
@@ -83,12 +91,12 @@ describe('unexpected database errors on real endpoints', () => {
     ['GET', '/storefront/campaigns/active'],
   ])('%s %s → 500 INTERNAL_ERROR with a generic message', async (method, path) => {
     const app = createApp({ pool: poolThatFailsWith(realSqlError) });
-    const res = await request(app)[method.toLowerCase() as 'get'](path);
+    const res = await asUser(app, cookie)[method.toLowerCase() as 'get'](path);
     expectCleanError(res, 500, 'INTERNAL_ERROR');
   });
 
   it('a closed pool (e.g. during shutdown) → 503 DATABASE_UNAVAILABLE, not 500', async () => {
-    const res = await request(createApp({ pool: closedPool })).get('/admin/campaigns');
+    const res = await asUser(createApp({ pool: closedPool }), cookie).get('/admin/campaigns');
     expectCleanError(res, 503, 'DATABASE_UNAVAILABLE');
   });
 });
@@ -98,34 +106,34 @@ describe('every error response has the same clean shape', () => {
   const json = { 'Content-Type': 'application/json' };
 
   it.each<[string, () => request.Test, number, string]>([
-    ['unknown route', () => request(app()).get('/nope'), 404, 'ROUTE_NOT_FOUND'],
-    ['bad UUID', () => request(app()).get('/admin/campaigns/xyz/versions'), 400, 'VALIDATION_ERROR'],
+    ['unknown route', () => asUser(app(), cookie).get('/nope'), 404, 'ROUTE_NOT_FOUND'],
+    ['bad UUID', () => asUser(app(), cookie).get('/admin/campaigns/xyz/versions'), 400, 'VALIDATION_ERROR'],
     [
       'invalid configJson',
-      () => request(app()).post('/admin/campaigns/5eed0000-0000-4000-8000-000000000001/draft').send({ configJson: {} }),
+      () => asUser(app(), cookie).post('/admin/campaigns/5eed0000-0000-4000-8000-000000000001/draft').send({ configJson: {} }),
       400,
       'VALIDATION_ERROR',
     ],
-    ['malformed JSON', () => request(app()).post('/admin/campaigns').set(json).send('{"name":'), 400, 'MALFORMED_JSON'],
+    ['malformed JSON', () => asUser(app(), cookie).post('/admin/campaigns').set(json).send('{"name":'), 400, 'MALFORMED_JSON'],
     [
       'unsupported charset',
-      () => request(app()).post('/admin/campaigns').set('Content-Type', 'application/json; charset=iso-8859-1').send('{}'),
+      () => asUser(app(), cookie).post('/admin/campaigns').set('Content-Type', 'application/json; charset=iso-8859-1').send('{}'),
       415,
       'BAD_REQUEST',
     ],
     [
       'body over 1 MB',
-      () => request(app()).post('/admin/campaigns').set(json).send(JSON.stringify({ name: 'x'.repeat(1_100_000) })),
+      () => asUser(app(), cookie).post('/admin/campaigns').set(json).send(JSON.stringify({ name: 'x'.repeat(1_100_000) })),
       413,
       'PAYLOAD_TOO_LARGE',
     ],
     [
       'unknown campaign',
-      () => request(app()).post('/admin/campaigns/00000000-0000-4000-8000-000000000000/publish'),
+      () => asUser(app(), cookie).post('/admin/campaigns/00000000-0000-4000-8000-000000000000/publish'),
       404,
       'CAMPAIGN_NOT_FOUND',
     ],
-    ['no active campaign', () => request(app()).get('/storefront/campaigns/active'), 404, 'NO_ACTIVE_CAMPAIGN'],
+    ['no active campaign', () => asUser(app(), cookie).get('/storefront/campaigns/active'), 404, 'NO_ACTIVE_CAMPAIGN'],
   ])('%s', async (_label, send, status, code) => {
     expectCleanError(await send(), status, code);
   });
@@ -133,11 +141,11 @@ describe('every error response has the same clean shape', () => {
   it('409 NO_DRAFT and 409 DRAFT_INVALID (the details describe the CONFIG, not the database)', async () => {
     const published = await createCampaign(pool);
     await insertVersion(pool, published.id, { version: 1, status: 'published' });
-    expectCleanError(await request(app()).post(`/admin/campaigns/${published.publicId}/publish`), 409, 'NO_DRAFT');
+    expectCleanError(await asUser(app(), cookie).post(`/admin/campaigns/${published.publicId}/publish`), 409, 'NO_DRAFT');
 
     const broken = await createCampaign(pool);
     await insertVersion(pool, broken.id, { version: 1, config: { blocks: [{ id: 'b', type: 'hero', data: {} }] } });
-    const res = await request(app()).post(`/admin/campaigns/${broken.publicId}/publish`);
+    const res = await asUser(app(), cookie).post(`/admin/campaigns/${broken.publicId}/publish`);
     expectCleanError(res, 409, 'DRAFT_INVALID');
     expect(res.body.details.length).toBeGreaterThan(0);
   });
@@ -154,6 +162,6 @@ describe('every error response has the same clean shape', () => {
         ),
       ),
     });
-    expectCleanError(await request(app).post('/admin/campaigns'), 409, 'DUPLICATE_ENTRY');
+    expectCleanError(await asUser(app, cookie).post('/admin/campaigns'), 409, 'DUPLICATE_ENTRY');
   });
 });

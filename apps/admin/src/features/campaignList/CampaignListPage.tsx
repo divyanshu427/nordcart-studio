@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, LayoutDashboard } from 'lucide-react';
+import { useCurrentUser } from '../../api/auth';
 import { useCampaigns, useCreateCampaign, useDeleteCampaign } from '../../api/campaigns';
+import { AccountMenu } from '../auth/AccountMenu';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { CreateCampaignDialog } from './components/CreateCampaignDialog';
@@ -12,6 +14,8 @@ export function CampaignListPage() {
   const createMutation = useCreateCampaign();
   const deleteMutation = useDeleteCampaign();
   const [showCreate, setShowCreate] = useState(false);
+  // Only admins may delete (the API returns 403 for editors; hiding the button just avoids the error).
+  const canDelete = useCurrentUser().data?.role === 'admin';
 
   const handleCreate = async (name: string) => {
     const result = await createMutation.mutateAsync(name);
@@ -29,10 +33,13 @@ export function CampaignListPage() {
             <p className="text-sm text-gray-500">Manage your promotional campaigns</p>
           </div>
         </div>
-        <Button onClick={() => setShowCreate(true)}>
-          <Plus className="h-4 w-4" />
-          New Campaign
-        </Button>
+        <div className="flex items-center gap-4">
+          <AccountMenu />
+          <Button onClick={() => setShowCreate(true)}>
+            <Plus className="h-4 w-4" />
+            New Campaign
+          </Button>
+        </div>
       </div>
 
       {isLoading && (
@@ -97,17 +104,19 @@ export function CampaignListPage() {
                       >
                         Versions
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          if (confirm('Delete this campaign and all versions?')) {
-                            deleteMutation.mutate(c.campaignId);
-                          }
-                        }}
-                      >
-                        Delete
-                      </Button>
+                      {canDelete && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            if (confirm('Delete this campaign and all versions?')) {
+                              deleteMutation.mutate(c.campaignId);
+                            }
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      )}
                     </div>
                   </td>
                 </tr>

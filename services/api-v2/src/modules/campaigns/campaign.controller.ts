@@ -8,6 +8,7 @@
  */
 import type { RequestHandler } from 'express';
 import { getValidated } from '../../middleware/validate.js';
+import { currentUser } from '../auth/auth.middleware.js';
 import type { CampaignIdParams, CreateCampaignBody, SaveDraftBody } from './campaign.schemas.js';
 import type { CampaignService } from './campaign.service.js';
 
@@ -23,12 +24,12 @@ export function createCampaignController(service: CampaignService) {
 
   const create: RequestHandler = async (_req, res) => {
     const { body } = getValidated<unknown, unknown, CreateCampaignBody>(res);
-    res.status(201).json(await service.createCampaign(body));
+    res.status(201).json(await service.createCampaign(body, currentUser(res)));
   };
 
   const saveDraft: RequestHandler = async (_req, res) => {
     const { params, body } = getValidated<CampaignIdParams, unknown, SaveDraftBody>(res);
-    const result = await service.saveDraft(params.campaignId, body);
+    const result = await service.saveDraft(params.campaignId, body, currentUser(res));
     res.status(result.created ? 201 : 200).json(result.body);
   };
 

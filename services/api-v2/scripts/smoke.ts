@@ -11,6 +11,9 @@
  *
  * "Smoke test" = a quick check that nothing is on fire, not a full test suite.
  *
+ * Logs in as SMOKE_EMAIL / SMOKE_PASSWORD (an ADMIN: the flow ends with a
+ * delete). Locally these live in services/api-v2/.env.
+ *
  * Override the URLs with ADMIN_URL, API_URL, STOREFRONT_ORIGIN.
  */
 import {
@@ -23,7 +26,8 @@ import {
 } from '@nordcart/shared';
 import { randomUUID } from 'node:crypto';
 
-const ADMIN = `${process.env.ADMIN_URL ?? 'http://localhost:5173'}/admin`;
+const ADMIN_APP = process.env.ADMIN_URL ?? 'http://localhost:5173';
+const ADMIN = `${ADMIN_APP}/admin`;
 const API = process.env.API_URL ?? 'http://localhost:4001';
 const STOREFRONT_ORIGIN = process.env.STOREFRONT_ORIGIN ?? 'http://localhost:5174';
 
@@ -35,9 +39,16 @@ function pass(what: string) {
   console.log(`  ✓ ${String(++step).padStart(2)}. ${what}`);
 }
 
+/** The session cookie, like a browser keeps it after login. */
+let cookie = '';
+
 /** Same as apps/admin/src/api/client.ts: JSON in, JSON out, error → body.error. */
 async function admin<T>(path: string, init: RequestInit = {}): Promise<{ status: number; body: T }> {
-  const res = await fetch(`${ADMIN}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init });
+  const res = await fetch(`${ADMIN}${path}`, {
+    ...init,
+    // Origin: what a browser on the admin app sends (checked by the API's CSRF defence).
+    headers: { 'Content-Type': 'application/json', Origin: ADMIN_APP, Cookie: cookie },
+  });
   const body = (await res.json().catch(() => ({}))) as T;
   return { status: res.status, body };
 }
@@ -46,6 +57,25 @@ let campaignId: string | undefined;
 
 try {
   console.log(`Smoke test: admin via ${ADMIN}, storefront API ${API}\n`);
+
+  // Not logged in yet: the admin API must refuse.
+  const anonymous = await admin('/campaigns');
+  check(anonymous.status === 401, `/admin without a login is refused (got ${anonymous.status})`);
+  pass('/admin without a login → 401');
+
+  // Log in through the proxy, exactly like the login page.
+  const { SMOKE_EMAIL: email, SMOKE_PASSWORD: password } = process.env;
+  check(email && password, 'SMOKE_EMAIL and SMOKE_PASSWORD are set (services/api-v2/.env)');
+  const loginRes = await fetch(`${ADMIN_APP}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: ADMIN_APP },
+    body: JSON.stringify({ email, password }),
+  });
+  const me = (await loginRes.json()) as { role?: string; error?: string };
+  check(loginRes.status === 200, `login (${loginRes.status} ${me.error ?? ''})`);
+  check(me.role === 'admin', 'the smoke user is an admin (the flow ends with a delete)');
+  cookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  pass(`log in as ${email} (${me.role})`);
 
   // Campaign list page
   const list = await admin<CampaignSummary[]>('/campaigns');
@@ -119,6 +149,11 @@ try {
   campaignId = undefined;
   pass('delete → 200, gone from the list');
 
+  // Log out: the same cookie must stop working at once.
+  await fetch(`${ADMIN_APP}/auth/logout`, { method: 'POST', headers: { Origin: ADMIN_APP, Cookie: cookie } });
+  check((await admin('/campaigns')).status === 401, 'the old cookie is dead after logout');
+  pass('log out → the old cookie gets 401');
+
   console.log('\nAll good.');
 } catch (error) {
   console.error(`\n✗ ${(error as Error).message}`);
@@ -128,5 +163,10 @@ try {
   process.exitCode = 1;
 } finally {
   // Don't leave a half-finished smoke campaign behind (it would show on the storefront).
-  if (campaignId) await fetch(`${ADMIN}/campaigns/${campaignId}`, { method: 'DELETE' }).catch(() => {});
+  if (campaignId) {
+    await fetch(`${ADMIN}/campaigns/${campaignId}`, {
+      method: 'DELETE',
+      headers: { Origin: ADMIN_APP, Cookie: cookie },
+    }).catch(() => {});
+  }
 }

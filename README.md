@@ -57,6 +57,14 @@ Full stack: React + Vite front ends, a Node.js/Express 5 API, and MySQL 8+.
    npm run db:seed
    ```
 
+5. **Create your login.** You'll be asked for a password (12+ characters, not shown while typing):
+
+   ```bash
+   npm run user:create -- --email you@example.com --role admin    # or --role editor
+   ```
+
+   Admins can do everything; editors can do everything except delete. For `npm run smoke`, put an admin's email and password in `services/api-v2/.env` as `SMOKE_EMAIL` and `SMOKE_PASSWORD`.
+
 ## Everyday commands
 
 | Command | What it does |
@@ -69,6 +77,7 @@ Full stack: React + Vite front ends, a Node.js/Express 5 API, and MySQL 8+.
 | `npm run typecheck` | Type-checks the API and both front ends |
 | `npm run db:migrate` | Applies new migrations (`services/api-v2/migrations/*.sql`) |
 | `npm run db:seed` | Inserts sample campaigns (safe to run twice) |
+| `npm run user:create -- --email … --role admin\|editor` | Creates a login (password asked for, stored as an argon2id hash) |
 | `npm run db:reset` | Drops every table in the **dev** database, then re-runs migrations (refuses on anything not named `*_dev`/`*_test`) |
 
 **Pre-commit hook:** `npm install` enables `.githooks/pre-commit`, which blocks a commit if the typecheck or any test fails (MySQL must be running). Emergency only: `git commit --no-verify`.
@@ -77,14 +86,19 @@ Full stack: React + Vite front ends, a Node.js/Express 5 API, and MySQL 8+.
 
 | Method | Path | Success |
 |---|---|---|
+| POST | `/auth/login` | `200 { email, role }` + `httpOnly` session cookie (`401` wrong email/password, `429` after 5 failures) |
+| POST | `/auth/logout` | `200`, session deleted on the server |
+| GET | `/auth/me` | `200 { email, role }` or `401` |
 | GET | `/admin/campaigns` | `200` live campaigns, newest first, with their latest version |
 | GET | `/admin/campaigns/:campaignId/versions` | `200` all versions, newest first |
 | POST | `/admin/campaigns` | `201` new campaign with an empty draft v1 |
 | POST | `/admin/campaigns/:campaignId/draft` | `200` draft updated / `201` new draft version created |
 | POST | `/admin/campaigns/:campaignId/publish` | `200` draft promoted to published (`409` if there's no draft) |
-| DELETE | `/admin/campaigns/:campaignId` | `200` soft-deleted |
+| DELETE | `/admin/campaigns/:campaignId` | `200` soft-deleted (**admins only**: `403` for editors) |
 | GET | `/storefront/campaigns/active` | `200` the campaign shoppers see now, or `404` |
 | GET | `/health/live`, `/health/ready` | liveness / readiness (database reachable) |
+
+Every `/admin` route needs a login (`401` otherwise). State-changing requests from any origin other than the admin app get `403` (CSRF defence). The storefront endpoint is public.
 
 Errors always look like `{ "error": "...", "code": "...", "details"?: [...], "requestId": "..." }`.
 
@@ -110,4 +124,5 @@ nordcart-studio/
 - **Versioning:** a campaign has at most one draft (enforced by a unique index). Publishing promotes the draft in place; published versions are immutable. The storefront shows each campaign's latest published version inside its schedule window.
 - **Schema-driven:** the same Zod schemas validate block data in the admin editor and in the API, on save and again before publishing.
 - **API layers:** routes → controller → service → repository → mapper. Writes run in transactions that lock the campaign row (`SELECT ... FOR UPDATE`), so concurrent saves and publishes stay correct.
+- **Auth:** argon2id password hashes; server-side sessions in MySQL (only a SHA-256 of each token is stored) in an `httpOnly`, `SameSite=Lax` cookie; identical answers for unknown email / wrong password; login rate limit; Origin check against CSRF; `admin`/`editor` roles.
 - **Production-minded:** least-privilege database users, migrations with checksums and a lock, structured JSON logs with request ids, graceful shutdown, health checks, rate limiting, security headers.

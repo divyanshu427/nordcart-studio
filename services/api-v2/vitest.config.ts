@@ -36,7 +36,7 @@ export default defineConfig({
       reporter: ['text-summary', 'html'], // html report: coverage/index.html
       // The build FAILS if coverage drops below these. Set just under today's
       // numbers: raise them as tests improve, never lower them to "get green".
-      thresholds: { statements: 94, branches: 85, functions: 95, lines: 95 },
+      thresholds: { statements: 95, branches: 88, functions: 97, lines: 96 },
     },
   },
 });

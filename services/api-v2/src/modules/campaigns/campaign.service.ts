@@ -29,6 +29,7 @@ import {
   type PublishedResponse,
   type SavedDraftResponse,
 } from './campaign.mapper.js';
+import type { AuthUser } from '../auth/auth.service.js';
 import * as repository from './campaign.repository.js';
 import type { CreateCampaignBody, SaveDraftBody } from './campaign.schemas.js';
 
@@ -65,13 +66,14 @@ export class CampaignService {
    * Both rows in ONE transaction: there is never a campaign without a version.
    * (No lock needed: nobody else can know this brand-new id yet.)
    */
-  async createCampaign(input: CreateCampaignBody): Promise<CreatedCampaignResponse> {
+  async createCampaign(input: CreateCampaignBody, actor: AuthUser): Promise<CreatedCampaignResponse> {
     return withTransaction(this.pool, async (tx) => {
       // Generated INSIDE the transaction: if a deadlock retry runs this again,
       // it simply gets a fresh id (nothing from the failed attempt was committed).
       const publicId = randomUUID();
-      const campaignId = await repository.insertCampaign(tx, { publicId, name: input.name });
-      await repository.insertDraft(tx, campaignId, 1, { config: { blocks: [] }, startsAt: null, endsAt: null });
+      const campaignId = await repository.insertCampaign(tx, { publicId, name: input.name, createdBy: actor.id });
+      const emptyDraft = { config: { blocks: [] }, startsAt: null, endsAt: null };
+      await repository.insertDraft(tx, campaignId, 1, emptyDraft, actor.id);
       return { campaignId: publicId, name: input.name, version: 1, status: 'draft' };
     });
   }
@@ -82,7 +84,7 @@ export class CampaignService {
    *   - no draft     → new draft with version MAX+1  → created: true  (HTTP 201)
    * Published versions are never touched: editing after a publish starts a new draft.
    */
-  async saveDraft(publicId: string, input: SaveDraftBody): Promise<SaveDraftResult> {
+  async saveDraft(publicId: string, input: SaveDraftBody, actor: AuthUser): Promise<SaveDraftResult> {
     return withTransaction(this.pool, async (tx) => {
       const campaign = await repository.lockCampaign(tx, publicId);
       if (!campaign) throw campaignNotFound();
@@ -118,7 +120,7 @@ export class CampaignService {
       // Safe ONLY because we hold the lock: nobody else can insert a version
       // of this campaign between reading MAX and inserting MAX + 1.
       const version = await repository.nextVersionNumber(tx, campaign.id);
-      await repository.insertDraft(tx, campaign.id, version, content);
+      await repository.insertDraft(tx, campaign.id, version, content, actor.id);
       return {
         created: true,
         body: { campaignId: publicId, version, status: 'draft', message: 'Draft created' },

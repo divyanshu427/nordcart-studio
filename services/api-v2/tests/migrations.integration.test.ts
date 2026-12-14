@@ -31,7 +31,9 @@ describe('migrations from scratch', () => {
     const files = (await readMigrationFiles()).map((file) => file.filename);
 
     const dropped = await dropAllTables(quiet);
-    expect(dropped).toEqual(expect.arrayContaining(['campaigns', 'campaign_versions', 'users', 'schema_migrations']));
+    expect(dropped).toEqual(
+      expect.arrayContaining(['campaigns', 'campaign_versions', 'users', 'sessions', 'schema_migrations']),
+    );
 
     const first = await runMigrations(quiet);
     expect(first.applied).toEqual(files); // every file, in order
@@ -39,7 +41,7 @@ describe('migrations from scratch', () => {
     const second = await runMigrations(quiet);
     expect(second).toEqual({ applied: [], pending: [] }); // idempotent
 
-    expect(await tablesInTestDatabase()).toEqual(['campaign_versions', 'campaigns', 'schema_migrations', 'users']);
+    expect(await tablesInTestDatabase()).toEqual(['campaign_versions', 'campaigns', 'schema_migrations', 'sessions', 'users']);
   });
 
   it('two migrators at the same moment: the lock makes them take turns, each file runs ONCE', async () => {

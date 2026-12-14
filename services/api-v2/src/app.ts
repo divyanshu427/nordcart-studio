@@ -9,6 +9,7 @@
  * Dependencies are passed in ("dependency injection") instead of imported,
  * so nothing here reaches for the real database by itself.
  */
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
@@ -16,9 +17,12 @@ import type { Pool } from 'mysql2/promise';
 import { env } from './config/env.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFound } from './middleware/notFound.js';
-import { ADMIN_RATE_LIMIT, createRateLimiter, type RateLimitOptions } from './middleware/rateLimit.js';
+import { ADMIN_RATE_LIMIT, createRateLimiter, LOGIN_RATE_LIMIT, type RateLimitOptions } from './middleware/rateLimit.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { pingDatabase } from './db/pool.js';
+import { createRequireAuth, requireTrustedOrigin } from './modules/auth/auth.middleware.js';
+import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { AuthService } from './modules/auth/auth.service.js';
 import { createCampaignRouter } from './modules/campaigns/campaign.routes.js';
 import { CampaignService } from './modules/campaigns/campaign.service.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
@@ -33,6 +37,7 @@ export interface AppDependencies {
   isShuttingDown?: () => boolean;
   readinessTimeoutMs?: number;
   adminRateLimit?: RateLimitOptions;
+  loginRateLimit?: RateLimitOptions;
   /** "Now" for the storefront schedule. Override in tests. */
   clock?: () => Date;
 }
@@ -43,6 +48,11 @@ export function createApp(deps: AppDependencies): Express {
   // Services (business logic) are built here, once, from the injected pool.
   const campaignService = new CampaignService(deps.pool);
   const storefrontService = new StorefrontService(deps.pool, deps.clock);
+  const authService = new AuthService(deps.pool);
+
+  // Auth gates (see modules/auth/auth.middleware.ts).
+  const requireAuth = createRequireAuth(authService);
+  const trustedOrigin = requireTrustedOrigin();
 
   // Trust N proxies in front of us, so req.ip is the real client's address.
   app.set('trust proxy', env.TRUST_PROXY);
@@ -62,6 +72,9 @@ export function createApp(deps: AppDependencies): Express {
 
   // 4. Parse JSON bodies. The size limit stops someone sending a 500 MB body.
   app.use(express.json({ limit: '1mb' }));
+  // Cookies → req.cookies (the session cookie). Unsigned: the token is random
+  // and checked against the database, so a signature would add nothing.
+  app.use(cookieParser());
 
   // 5. Routes.
   app.use(
@@ -72,7 +85,23 @@ export function createApp(deps: AppDependencies): Express {
       readinessTimeoutMs: deps.readinessTimeoutMs ?? 2000,
     }),
   );
-  app.use('/admin', createRateLimiter(deps.adminRateLimit ?? ADMIN_RATE_LIMIT), createCampaignRouter(campaignService));
+  app.use(
+    '/auth',
+    trustedOrigin,
+    createAuthRouter(authService, {
+      loginRateLimiter: createRateLimiter(deps.loginRateLimit ?? LOGIN_RATE_LIMIT),
+      requireAuth,
+    }),
+  );
+  // Rate limit FIRST (also slows down anyone guessing session tokens), then
+  // CSRF origin check, then "who are you?". Everything under /admin needs a login.
+  app.use(
+    '/admin',
+    createRateLimiter(deps.adminRateLimit ?? ADMIN_RATE_LIMIT),
+    trustedOrigin,
+    requireAuth,
+    createCampaignRouter(campaignService),
+  );
   app.use('/storefront', createStorefrontRouter(storefrontService));
 
   // 6. Nothing matched → JSON 404.

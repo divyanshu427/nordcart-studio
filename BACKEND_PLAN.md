@@ -746,29 +746,42 @@ Any other request touching the **same** campaign now waits until you commit. Req
 
 **Tasks**
 
-- [ ] Migration `004_create_sessions.sql`:
+- [x] Migration `004_create_sessions.sql`:
   - Columns: `id` (random token, stored **hashed**), `user_id` (foreign key, cascade on delete), `expires_at`, `created_at`
   - An index on `expires_at` for cleaning up old sessions
-- [ ] A `scripts/create-admin.ts` command that creates a user with an argon2-hashed password (`@node-rs/argon2`, or `bcrypt`).
-- [ ] `POST /auth/login`:
+- [x] A `scripts/create-admin.ts` command that creates a user with an argon2-hashed password (`@node-rs/argon2`, or `bcrypt`).
+- [x] `POST /auth/login`:
   - Validate the body. Look up the user and verify the password.
   - On failure, return **the same 401 message whether the email or the password was wrong**. Don't reveal which emails exist.
   - Create a session and set the cookie: `httpOnly`, `sameSite: 'lax'`, `secure` in production.
   - Add a stricter rate limit (for example 5 attempts per 15 minutes per IP).
-- [ ] `POST /auth/logout` deletes the session. `GET /auth/me` returns the current user.
-- [ ] `requireAuth` middleware: read the cookie, load a valid session, and put the user on `res.locals.user`. Otherwise return 401.
-- [ ] `requireRole('admin')` middleware: returns 403 for editors. Apply it to `DELETE`.
-- [ ] Fill in `created_by` on campaigns and versions from the logged-in user.
-- [ ] Front-end work (small):
+- [x] `POST /auth/logout` deletes the session. `GET /auth/me` returns the current user.
+- [x] `requireAuth` middleware: read the cookie, load a valid session, and put the user on `res.locals.user`. Otherwise return 401.
+- [x] `requireRole('admin')` middleware: returns 403 for editors. Apply it to `DELETE`.
+- [x] Fill in `created_by` on campaigns and versions from the logged-in user.
+- [x] Front-end work (small):
   - A login page in the admin app
   - Redirect to it when any API call returns 401
   - A logout button
 
+- [x] Results and extras from Phase 9:
+  - **Passwords:** argon2id with OWASP's minimum written out explicitly (19 MiB, t=2, p=1), not left to library defaults. Rules on creation: 12–128 characters. `npm run user:create` takes the password from a hidden prompt or stdin, never the command line.
+  - **Sessions:** 256-bit random token in the cookie; only its **SHA-256** in `sessions.id` (`CHAR(64) ascii_bin`). Expiry is set and checked with the database clock (12 h, `SESSION_TTL_HOURS`). Logout deletes the row, so a copied cookie dies at once. Re-login **rotates** the session (no session fixation). Deleting a user cascades to their sessions.
+  - **Cookie:** `HttpOnly; SameSite=Lax; Path=/`, plus `Secure` and the `__Host-` name prefix in production.
+  - **No account enumeration:** identical 401 body for unknown email and wrong password, **and similar timing** (a dummy argon2 check runs for unknown emails). A test compares the median response times.
+  - **Brute force:** 5 *failed* logins per 15 min per IP (`skipSuccessfulRequests`).
+  - **CSRF:** `SameSite=Lax` isn't enough here. Cookies ignore ports, so the storefront (`localhost:5174`) is the *same site* as the admin. Writes therefore also check `Origin` against a new `ADMIN_ORIGINS` (admin only), separate from `CORS_ORIGINS`, which includes the storefront. Login is covered too (login CSRF).
+  - `created_by` is recorded on campaigns and on each new version. The versions page shows the creator's email.
+  - **Front end:** login page (with an open-redirect-safe `?next=`), a `RequireAuth` route wrapper, any 401 redirects to login, account menu with logout, Delete hidden for editors.
+  - `npm run smoke` now checks the anonymous 401, logs in through the proxy, and checks that logout kills the cookie.
+  - **170 tests** (34 new in `tests/auth.test.ts`). Existing endpoint tests log in through a helper that inserts a session directly (fast). Ten planted security bugs were each caught. Coverage rose (branches 86.5% → 89.5%) and thresholds were ratcheted up.
+  - **Later:** expired sessions are cleaned per user at login only; a periodic `DELETE ... WHERE expires_at < now` job belongs with deployment (Phase 10). The rate limit is per process (Redis with several instances).
+
 **Done when**
 
-- [ ] `/admin/*` without a cookie returns 401. Editors get 403 on delete.
-- [ ] The `users` table contains no plain-text passwords.
-- [ ] There are tests for all of the above.
+- [x] `/admin/*` without a cookie returns 401. Editors get 403 on delete.
+- [x] The `users` table contains no plain-text passwords.
+- [x] There are tests for all of the above.
 
 ---
 

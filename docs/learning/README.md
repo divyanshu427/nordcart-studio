@@ -26,7 +26,7 @@ For each phase:
 | 6 | [Write endpoints: transactions, locking, concurrency](phase-6-write-endpoints.md) | Done |
 | 7 | [Connecting the front ends: proxy, env vars, smoke test, root password](phase-7-connect-frontends.md) | Done |
 | 8 | [Automated tests: coverage, error contract, test design](phase-8-automated-tests.md) | Done |
-| 9 | Authentication and authorization | Not started |
+| 9 | [Authentication and authorization: argon2, sessions, cookies, CSRF](phase-9-auth.md) | Done |
 | 10 | Production build and deployment | Not started |
 
 ## Glossary
@@ -170,3 +170,17 @@ Short definitions of every term used in the notes. New terms are added as each p
 | **Coverage threshold** | A minimum coverage that makes the test run fail if it drops | Phase 8 |
 | **Mutation testing** | Planting small bugs to check that some test fails; measures test *quality* | Phase 8 |
 | **Git hook** | A script git runs at a moment like pre-commit; can block the action | Phase 8 |
+| **Authentication** | Proving who you are (login) | Phase 9 |
+| **Authorization** | Deciding what you may do (roles) | Phase 9 |
+| **401 vs 403** | 401: "we don't know who you are" (log in). 403: "we know, and the answer is no" | Phase 9 |
+| **argon2id** | A slow, memory-hard password hashing algorithm; the current first recommendation | Phase 9 |
+| **Salt** | Random data mixed into each password hash, so equal passwords get different hashes | Phase 9 |
+| **Session** | Server-side record of a login, found via a random token in a cookie | Phase 9 |
+| **JWT** | A signed token carrying the user's data itself; no server lookup, but hard to revoke | Phase 9 |
+| **`httpOnly` cookie** | A cookie JavaScript can't read, so XSS can't steal it | Phase 9 |
+| **`SameSite`** | Cookie attribute controlling whether it's sent on requests from other sites (`Lax`: not on cross-site POSTs) | Phase 9 |
+| **Site vs origin** | Origin = scheme + host + **port**. Site = scheme + registrable domain (no port) | Phase 9 |
+| **CSRF** | Cross-site request forgery: another page makes your browser send an authenticated request | Phase 9 |
+| **Account enumeration** | Learning which emails have accounts from different messages or response times | Phase 9 |
+| **Session fixation** | An attacker plants a session id before you log in; prevented by issuing a new one at login | Phase 9 |
+| **Open redirect** | Redirecting to a URL taken from the request; must be limited to your own paths | Phase 9 |

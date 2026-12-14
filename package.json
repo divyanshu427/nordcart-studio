@@ -19,7 +19,8 @@
     "typecheck": "npm -w services/api-v2 run typecheck && npm -w apps/admin exec -- tsc -b --noEmit && npm -w apps/storefront exec -- tsc -b --noEmit",
     "smoke": "npm -w services/api-v2 run smoke",
     "test:coverage": "npm -w services/api-v2 run test:coverage",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm test",
+    "user:create": "npm -w services/api-v2 run user:create --"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

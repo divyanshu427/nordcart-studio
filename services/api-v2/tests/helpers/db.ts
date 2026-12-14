@@ -18,6 +18,7 @@ export async function openTestDatabase(): Promise<Pool> {
 export async function clearTables(db: Queryable): Promise<void> {
   await db.query('DELETE FROM campaign_versions');
   await db.query('DELETE FROM campaigns');
+  await db.query('DELETE FROM sessions');
   await db.query('DELETE FROM users');
 }
 
@@ -72,7 +73,10 @@ export async function insertVersion(
   );
 }
 
-export async function countRows(db: Queryable, table: 'campaigns' | 'campaign_versions' | 'users'): Promise<number> {
+export async function countRows(
+  db: Queryable,
+  table: 'campaigns' | 'campaign_versions' | 'users' | 'sessions',
+): Promise<number> {
   // `table` is limited by its TypeScript type to three known names. Identifiers
   // can't be ? placeholders, so they must never come from user input.
   const [rows] = await db.query<({ n: number } & import('mysql2').RowDataPacket)[]>(

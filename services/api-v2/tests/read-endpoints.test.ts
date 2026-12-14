@@ -4,12 +4,14 @@
  */
 import { campaignConfigSchema, type CampaignConfig } from '@nordcart/shared';
 import type { Pool } from 'mysql2/promise';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { clearTables, createCampaign, insertVersion, openTestDatabase } from './helpers/db.js';
+import { asUser, loginAs } from './helpers/auth.js';
 
 let pool: Pool;
+/** An admin's session cookie, fresh for every test. */
+let cookie: string;
 let now = new Date('2027-03-01T12:00:00.000Z');
 
 beforeAll(async () => {
@@ -20,6 +22,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await clearTables(pool);
+  ({ cookie } = await loginAs(pool, 'admin'));
   now = new Date('2027-03-01T12:00:00.000Z');
 });
 
@@ -35,7 +38,7 @@ const heroConfig = (title: string): CampaignConfig => ({
 
 describe('GET /admin/campaigns', () => {
   it('returns [] when there are no campaigns', async () => {
-    const res = await request(app()).get('/admin/campaigns');
+    const res = await asUser(app(), cookie).get('/admin/campaigns');
     expect(res.status).toBe(200);
     expect(res.body).toEqual([]);
   });
@@ -51,7 +54,7 @@ describe('GET /admin/campaigns', () => {
     const deleted = await createCampaign(pool, { name: 'Deleted', createdAt: at(-1), deletedAt: at(-1) });
     await insertVersion(pool, deleted.id, { version: 1 });
 
-    const res = await request(app()).get('/admin/campaigns');
+    const res = await asUser(app(), cookie).get('/admin/campaigns');
     expect(res.body.map((c: { name: string }) => c.name)).toEqual(['Newer', 'Older']);
     expect(res.body[0]).toMatchObject({ campaignId: newer.publicId, latestVersion: 2, latestStatus: 'draft' });
     expect(res.body[1]).toMatchObject({ campaignId: older.publicId, latestVersion: 1, latestStatus: 'published' });
@@ -60,7 +63,7 @@ describe('GET /admin/campaigns', () => {
   it('matches the CampaignSummary contract exactly: no internal ids, ISO dates', async () => {
     const c = await createCampaign(pool);
     await insertVersion(pool, c.id, { version: 1 });
-    const res = await request(app()).get('/admin/campaigns');
+    const res = await asUser(app(), cookie).get('/admin/campaigns');
 
     expect(Object.keys(res.body[0]).sort()).toEqual(
       ['campaignId', 'createdAt', 'latestStatus', 'latestVersion', 'name', 'updatedAt'].sort(),
@@ -74,7 +77,7 @@ describe('GET /admin/campaigns', () => {
     await insertVersion(pool, c.id, { version: 1 });
     // simulate a later draft edit
     await pool.execute("UPDATE campaign_versions SET updated_at = '2030-01-01 00:00:00.000' WHERE campaign_id = ?", [c.id]);
-    const res = await request(app()).get('/admin/campaigns');
+    const res = await asUser(app(), cookie).get('/admin/campaigns');
     expect(res.body[0].updatedAt).toBe('2030-01-01T00:00:00.000Z');
   });
 });
@@ -85,7 +88,7 @@ describe('GET /admin/campaigns/:campaignId/versions', () => {
     await insertVersion(pool, c.id, { version: 1, status: 'published', config: heroConfig('v1') });
     await insertVersion(pool, c.id, { version: 2, status: 'draft', config: heroConfig('v2') });
 
-    const res = await request(app()).get(`/admin/campaigns/${c.publicId}/versions`);
+    const res = await asUser(app(), cookie).get(`/admin/campaigns/${c.publicId}/versions`);
     expect(res.status).toBe(200);
     expect(res.body.map((v: { version: number }) => v.version)).toEqual([2, 1]); // editor uses versions[0]
     expect(res.body[0]).toMatchObject({
@@ -99,13 +102,13 @@ describe('GET /admin/campaigns/:campaignId/versions', () => {
   });
 
   it('400 for a malformed id (never reaches the database)', async () => {
-    const res = await request(app()).get('/admin/campaigns/not-a-uuid/versions');
+    const res = await asUser(app(), cookie).get('/admin/campaigns/not-a-uuid/versions');
     expect(res.status).toBe(400);
     expect(res.body.details[0]).toMatchObject({ location: 'params', path: 'campaignId' });
   });
 
   it('404 for an unknown campaign', async () => {
-    const res = await request(app()).get('/admin/campaigns/11111111-1111-4111-8111-111111111111/versions');
+    const res = await asUser(app(), cookie).get('/admin/campaigns/11111111-1111-4111-8111-111111111111/versions');
     expect(res.status).toBe(404);
     expect(res.body.code).toBe('CAMPAIGN_NOT_FOUND');
   });
@@ -113,13 +116,13 @@ describe('GET /admin/campaigns/:campaignId/versions', () => {
   it('404 for a soft-deleted campaign', async () => {
     const c = await createCampaign(pool, { deletedAt: new Date() });
     await insertVersion(pool, c.id, { version: 1 });
-    const res = await request(app()).get(`/admin/campaigns/${c.publicId}/versions`);
+    const res = await asUser(app(), cookie).get(`/admin/campaigns/${c.publicId}/versions`);
     expect(res.status).toBe(404);
   });
 });
 
 describe('GET /storefront/campaigns/active', () => {
-  const active = () => request(app()).get('/storefront/campaigns/active');
+  const active = () => asUser(app(), cookie).get('/storefront/campaigns/active');
 
   it('404 NO_ACTIVE_CAMPAIGN when nothing is published, and the 404 is not cached', async () => {
     const c = await createCampaign(pool);
@@ -151,7 +154,7 @@ describe('GET /storefront/campaigns/active', () => {
   it('is cacheable for 30 s and readable by the storefront origin (CORS)', async () => {
     const c = await createCampaign(pool);
     await insertVersion(pool, c.id, { version: 1, status: 'published' });
-    const res = await request(app()).get('/storefront/campaigns/active').set('Origin', 'http://localhost:5174');
+    const res = await asUser(app(), cookie).get('/storefront/campaigns/active').set('Origin', 'http://localhost:5174');
     expect(res.headers['cache-control']).toBe('public, max-age=30');
     expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5174');
   });

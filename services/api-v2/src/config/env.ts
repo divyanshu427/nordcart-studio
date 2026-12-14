@@ -52,6 +52,16 @@ const envSchema = z
   DB_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
   DB_SSL: booleanString.default('false'),
 
+  // --- Authentication (Phase 9) ---
+  // Origins allowed to send state-changing requests (login, save, publish,
+  // delete) with the session cookie: the ADMIN app only. Deliberately separate
+  // from CORS_ORIGINS, which also lists the storefront (it may READ the
+  // storefront endpoint, but must never be able to publish).
+  ADMIN_ORIGINS: commaSeparatedUrls.default('http://localhost:5173'),
+  // How long a login lasts. Absolute: the session ends this long after login,
+  // however active the user is.
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
+
   // --- Migrations only. Optional here; scripts that need them call requireMigratorCredentials(). ---
   MIGRATOR_USER: z.string().min(1).optional(),
   MIGRATOR_PASSWORD: z.string().min(1).optional(),

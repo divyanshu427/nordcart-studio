@@ -5,13 +5,15 @@
  */
 import type { CampaignConfig } from '@nordcart/shared';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import * as repository from '../src/modules/campaigns/campaign.repository.js';
 import { clearTables, countRows, createCampaign, insertVersion, openTestDatabase } from './helpers/db.js';
+import { asUser, loginAs } from './helpers/auth.js';
 
 let pool: Pool;
+/** An admin's session cookie, fresh for every test. */
+let cookie: string;
 
 beforeAll(async () => {
   pool = await openTestDatabase();
@@ -21,6 +23,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await clearTables(pool);
+  ({ cookie } = await loginAs(pool, 'admin'));
 });
 
 /** Real clock: published_at comes from the database's clock in these tests. */
@@ -42,7 +45,7 @@ async function versionRows(publicId: string) {
 }
 
 async function createViaApi(name?: string): Promise<string> {
-  const res = await request(app())
+  const res = await asUser(app(), cookie)
     .post('/admin/campaigns')
     .send(name === undefined ? {} : { name });
   expect(res.status).toBe(201);
@@ -50,14 +53,14 @@ async function createViaApi(name?: string): Promise<string> {
 }
 
 const saveDraft = (campaignId: string, body: object) =>
-  request(app()).post(`/admin/campaigns/${campaignId}/draft`).send(body);
-const publish = (campaignId: string) => request(app()).post(`/admin/campaigns/${campaignId}/publish`);
+  asUser(app(), cookie).post(`/admin/campaigns/${campaignId}/draft`).send(body);
+const publish = (campaignId: string) => asUser(app(), cookie).post(`/admin/campaigns/${campaignId}/publish`);
 
 // ---------------------------------------------------------------- create
 
 describe('POST /admin/campaigns', () => {
   it('creates the campaign AND version 1 as an empty draft (201, contract shape)', async () => {
-    const res = await request(app()).post('/admin/campaigns').send({ name: '  Summer Launch  ' });
+    const res = await asUser(app(), cookie).post('/admin/campaigns').send({ name: '  Summer Launch  ' });
 
     expect(res.status).toBe(201);
     expect(res.body).toEqual({
@@ -70,12 +73,12 @@ describe('POST /admin/campaigns', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ version: 1, status: 'draft', config_json: { blocks: [] }, published_at: null });
 
-    const list = await request(app()).get('/admin/campaigns');
+    const list = await asUser(app(), cookie).get('/admin/campaigns');
     expect(list.body[0]).toMatchObject({ campaignId: res.body.campaignId, latestVersion: 1, latestStatus: 'draft' });
   });
 
   it('works with no body at all: name defaults to "Untitled Campaign"', async () => {
-    const res = await request(app()).post('/admin/campaigns');
+    const res = await asUser(app(), cookie).post('/admin/campaigns');
     expect(res.status).toBe(201);
     expect(res.body.name).toBe('Untitled Campaign');
   });
@@ -85,7 +88,7 @@ describe('POST /admin/campaigns', () => {
     ['too long', 'x'.repeat(256), 'name must be at most 255 characters'],
     ['not a string', 42, 'name must be a string'],
   ])('rejects a %s name with 400 and writes nothing', async (_label, name, message) => {
-    const res = await request(app()).post('/admin/campaigns').send({ name });
+    const res = await asUser(app(), cookie).post('/admin/campaigns').send({ name });
     expect(res.status).toBe(400);
     expect(res.body.details).toEqual([{ location: 'body', path: 'name', message }]);
     expect(await countRows(pool, 'campaigns')).toBe(0);
@@ -105,7 +108,7 @@ describe('POST /admin/campaigns/:campaignId/draft', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.config_json).toEqual(heroConfig('Hello'));
 
-    const versions = await request(app()).get(`/admin/campaigns/${id}/versions`);
+    const versions = await asUser(app(), cookie).get(`/admin/campaigns/${id}/versions`);
     expect(versions.body[0].name).toBe('New name');
   });
 
@@ -222,7 +225,7 @@ describe('POST /admin/campaigns/:campaignId/publish', () => {
     expect(row).toMatchObject({ id: draft?.id, version: 1, status: 'published' });
     expect(row?.published_at).toBeInstanceOf(Date);
 
-    const storefront = await request(app()).get('/storefront/campaigns/active');
+    const storefront = await asUser(app(), cookie).get('/storefront/campaigns/active');
     expect(storefront.status).toBe(200);
     expect(storefront.body).toMatchObject({ campaignId: id, name: 'Launch', version: 1, configJson: heroConfig('Live!') });
   });
@@ -261,13 +264,13 @@ describe('POST /admin/campaigns/:campaignId/publish', () => {
     expect((await saveDraft(id, { configJson: heroConfig('Second') })).body.version).toBe(2);
     expect((await publish(id)).body.version).toBe(2);
 
-    const versions = await request(app()).get(`/admin/campaigns/${id}/versions`);
+    const versions = await asUser(app(), cookie).get(`/admin/campaigns/${id}/versions`);
     expect(versions.body.map((v: { version: number; status: string }) => `${v.version}:${v.status}`)).toEqual([
       '2:published',
       '1:published',
     ]);
     expect(versions.body[1].configJson).toEqual(heroConfig('First')); // history preserved
-    expect((await request(app()).get('/storefront/campaigns/active')).body.configJson).toEqual(heroConfig('Second'));
+    expect((await asUser(app(), cookie).get('/storefront/campaigns/active')).body.configJson).toEqual(heroConfig('Second'));
   });
 });
 
@@ -298,13 +301,13 @@ describe('DELETE /admin/campaigns/:campaignId', () => {
     await saveDraft(id, { configJson: heroConfig('x') });
     await publish(id);
 
-    const res = await request(app()).delete(`/admin/campaigns/${id}`);
+    const res = await asUser(app(), cookie).delete(`/admin/campaigns/${id}`);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ message: 'Campaign deleted' });
-    expect((await request(app()).get('/admin/campaigns')).body).toEqual([]);
-    expect((await request(app()).get(`/admin/campaigns/${id}/versions`)).status).toBe(404);
-    expect((await request(app()).get('/storefront/campaigns/active')).status).toBe(404);
+    expect((await asUser(app(), cookie).get('/admin/campaigns')).body).toEqual([]);
+    expect((await asUser(app(), cookie).get(`/admin/campaigns/${id}/versions`)).status).toBe(404);
+    expect((await asUser(app(), cookie).get('/storefront/campaigns/active')).status).toBe(404);
     expect((await saveDraft(id, { configJson: heroConfig('y') })).status).toBe(404);
     expect((await publish(id)).status).toBe(404);
 
@@ -316,8 +319,8 @@ describe('DELETE /admin/campaigns/:campaignId', () => {
 
   it('deleting twice: the second attempt is 404', async () => {
     const id = await createViaApi();
-    expect((await request(app()).delete(`/admin/campaigns/${id}`)).status).toBe(200);
-    expect((await request(app()).delete(`/admin/campaigns/${id}`)).status).toBe(404);
+    expect((await asUser(app(), cookie).delete(`/admin/campaigns/${id}`)).status).toBe(200);
+    expect((await asUser(app(), cookie).delete(`/admin/campaigns/${id}`)).status).toBe(404);
   });
 });
 
